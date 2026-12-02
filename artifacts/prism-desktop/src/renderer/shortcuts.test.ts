@@ -44,6 +44,12 @@ function keyEvent(overrides: Partial<KeyboardEvent> = {}): KeyboardEvent {
   } as KeyboardEvent;
 }
 
+test("input-method composition never dispatches musical editing shortcuts", () => {
+  assert.equal(matchesShortcut(keyEvent({ key: "r", isComposing: true }), "R", "other"), false);
+  assert.equal(matchesShortcut(keyEvent({ key: "Delete", isComposing: true }), "Delete", "other"), false);
+  assert.equal(matchesShortcut(keyEvent({ key: "r" }), "R", "other"), true);
+});
+
 test("normalizes common key names and rejects incomplete or malformed bindings", () => {
   assert.equal(normalizeShortcut("control + shift + z"), "Ctrl+Shift+Z");
   assert.equal(normalizeShortcut("cmd+s"), "Meta+S");

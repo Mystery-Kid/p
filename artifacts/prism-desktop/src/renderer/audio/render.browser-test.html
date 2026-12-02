@@ -12,6 +12,7 @@
       import { runInstrumentAudioChecks } from "./instrument-audio-checks.ts";
       import { runPedalboardAudioChecks } from "./pedalboard-audio-checks.ts";
       import { runPreparedPlaybackChecks } from "./prepared-playback-checks.tsx";
+      import { runRecordingWorkflowChecks } from "./recording-workflow-checks.ts";
       import { encodeAudioBufferWav } from "./wav.ts";
       import { createElement, useState } from "react";
       import { createRoot } from "react-dom/client";
@@ -936,7 +937,8 @@
         const instrumentChecks = await runInstrumentAudioChecks();
         const pedalChecks = await runPedalboardAudioChecks();
         const preparedChecks = await runPreparedPlaybackChecks(session);
-        result.textContent = `PASS: MIDI, sampler and drum audio rendering, drum step sequencing, bus routing/effects, live sample meters/preview, transport and recovery; WAV peak ${peak}. Instruments: ${instrumentChecks.join("; ")}. Pedals: ${pedalChecks.join("; ")}. Native preview: ${preparedChecks}.`;
+        const recordingChecks = await runRecordingWorkflowChecks(session);
+        result.textContent = `PASS: MIDI, sampler and drum audio rendering, drum step sequencing, bus routing/effects, live sample meters/preview, transport and recovery; WAV peak ${peak}. Instruments: ${instrumentChecks.join("; ")}. Pedals: ${pedalChecks.join("; ")}. Native preview: ${preparedChecks}. Recording: ${recordingChecks}.`;
         document.body.dataset.testResult = "pass";
       } catch (error) {
         result.textContent = `FAIL: ${error instanceof Error ? error.message : String(error)}`;

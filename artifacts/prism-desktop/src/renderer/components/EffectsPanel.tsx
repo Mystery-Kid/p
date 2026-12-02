@@ -36,6 +36,7 @@ import type {
 } from "@shared/types";
 import { RotaryControl } from "./RotaryControl";
 import "./pedalboard.css";
+import "./workflow-panels.css";
 
 type EffectsPanelProps = {
   session: SongSession;
@@ -48,6 +49,8 @@ type EffectsPanelProps = {
   onUpdateMasterEffects: (effects: EffectState[]) => void;
   onNotice: (message: string) => void;
   onManageNativeEffects: (target: "track" | `bus:${string}` | "master") => void;
+  targetKind?: "track" | "bus" | "master";
+  onTargetKindChange?: (target: "track" | "bus" | "master") => void;
 };
 
 type PresetScope = "global" | "project";
@@ -64,8 +67,10 @@ export function EffectsPanel({
   onUpdateMasterEffects,
   onNotice,
   onManageNativeEffects,
+  targetKind,
+  onTargetKindChange,
 }: EffectsPanelProps) {
-  const [target, setTarget] = useState<ChainTarget>("track");
+  const [target, setTarget] = useState<ChainTarget>(selectedBusId ? "bus" : "track");
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState<PresetScope>("project");
   const [presetName, setPresetName] = useState("");
@@ -76,13 +81,14 @@ export function EffectsPanel({
   const [renameValue, setRenameValue] = useState("");
   const selectedTrack = session.tracks.find((track) => track.id === selectedTrackId) ?? null;
   const selectedBus = session.buses.find((bus) => bus.id === selectedBusId) ?? null;
-  const activeTarget = target === "track" && selectedTrack
-    ? "track"
-    : target === "bus" && selectedBus
-      ? "bus"
-      : target === "master"
-        ? "master"
-        : "master";
+  const activeTarget = targetKind ?? target;
+  const targetAvailable = activeTarget === "master" ||
+    (activeTarget === "bus" ? selectedBus !== null : selectedTrack !== null);
+  const targetName = activeTarget === "master"
+    ? "Master"
+    : activeTarget === "bus"
+      ? selectedBus?.name
+      : selectedTrack?.name;
   const effects = activeTarget === "master"
     ? session.masterEffects
     : activeTarget === "bus"
@@ -102,8 +108,9 @@ export function EffectsPanel({
   }, [session.releaseId]);
 
   useEffect(() => {
+    if (targetKind !== undefined) return;
     setTarget(selectedBusId ? "bus" : "track");
-  }, [selectedBusId]);
+  }, [selectedBusId, targetKind]);
 
   const filteredEffects = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -124,9 +131,16 @@ export function EffectsPanel({
       .join(" ").toLowerCase().includes(search.trim().toLowerCase());
 
   const updateChain = (next: EffectState[]) => {
+    if (!targetAvailable) return;
     if (activeTarget === "master") onUpdateMasterEffects(next);
     else if (activeTarget === "bus" && selectedBus) onUpdateBusEffects(selectedBus.id, next);
     else if (selectedTrack) onUpdateTrackEffects(selectedTrack.id, next);
+  };
+
+  const selectTarget = (next: ChainTarget) => {
+    if (targetKind === undefined) setTarget(next);
+    onTargetKindChange?.(next);
+    if (next === "bus" && !selectedBus && session.buses[0]) onSelectBus(session.buses[0].id);
   };
 
   const savePreset = async (input: {
@@ -305,7 +319,7 @@ export function EffectsPanel({
       <div className="effect-browser-list">
         {filteredEffects.map((effect) => <article className="effect-browser-card" key={effect.type}>
           <div><strong>{effect.label}</strong><small>{effect.category}</small><p>{effect.description}</p></div>
-          <button className="button button-subtle" data-testid={`button-browse-add-${effect.type}`} aria-label={`Add ${effect.label}`} disabled={effects.length >= maxPresetEffectCount} onClick={() => {
+          <button className="button button-subtle" data-testid={`button-browse-add-${effect.type}`} aria-label={`Add ${effect.label}`} disabled={!targetAvailable || effects.length >= maxPresetEffectCount} onClick={() => {
             const defaults = effectDefaults(effect.type);
             const item: EffectState = { id: crypto.randomUUID(), type: effect.type, enabled: true, parameters: defaults };
             updateChain([...effects, item]);
@@ -313,9 +327,10 @@ export function EffectsPanel({
         </article>)}
         {showNativePluginFormat && <article className="effect-browser-card" data-testid="native-format-vst3">
           <div><strong>{nativePluginFormat.name}</strong><small>Separate native FX stage</small><p>{nativePluginFormat.description}</p></div>
-          <button className="button button-subtle" data-testid="button-manage-native-effects" onClick={() =>
+          <button className="button button-subtle" data-testid="button-manage-native-effects" disabled={!targetAvailable} onClick={() =>
             onManageNativeEffects(activeTarget === "bus" ? `bus:${selectedBus!.id}` : activeTarget)
           }><ArrowRight size={12} />Manage VST3 effects</button>
+          <small className="workflow-plugin-note">VST3 runs in a separate buffered stage. Manage its order and bypass in VST3; changes require re-preparation, not live monitoring.</small>
         </article>}
         {filteredEffects.length === 0 && filteredUnavailable.length === 0 && !showNativePluginFormat && <p className="effect-browser-empty">No effects match that search.</p>}
         {filteredUnavailable.map((format) => <article className="effect-browser-card unavailable" key={format.name}>
@@ -328,30 +343,38 @@ export function EffectsPanel({
       <div className="effects-section-title"><strong>Ordered chain</strong><span className="pedal-signal-label">SIGNAL <ArrowRight size={10} /> OUT</span>
         <label className="effect-target">
           <span>Target</span>
-          <select data-testid="select-effect-chain-target" value={activeTarget} onChange={(event) => {
-            const next = event.target.value as ChainTarget;
-            setTarget(next);
-            if (next === "bus" && !selectedBusId && session.buses[0]) onSelectBus(session.buses[0].id);
-          }}>
+          <select data-testid="select-effect-chain-target" value={activeTarget} disabled={targetKind !== undefined && !onTargetKindChange} onChange={(event) => selectTarget(event.target.value as ChainTarget)}>
             <option value="track" disabled={!selectedTrack}>Track</option>
             <option value="bus" disabled={session.buses.length === 0}>Bus</option>
             <option value="master">Master</option>
           </select>
         </label>
       </div>
+      <div className="workflow-target-feedback" aria-live="polite">
+        <span>{activeTarget === "master" ? "Master chain" : `${activeTarget === "bus" ? "Bus" : "Track"} chain`}</span>
+        {targetAvailable
+          ? <strong>{targetName}</strong>
+          : <strong className="workflow-target-missing" role="status">
+            {activeTarget === "bus" ? "Selected bus is unavailable" : "Selected track is unavailable"}
+          </strong>}
+      </div>
       {activeTarget === "track" && <label className="effect-track-target">
         <span>Track</span>
         <select data-testid="select-effect-track" value={selectedTrack?.id ?? ""} onChange={(event) => onSelectTrack(event.target.value)}>
+          {!selectedTrack && <option value="" disabled>{selectedTrackId ? "Selected track unavailable" : "No track selected"}</option>}
           {session.tracks.map((track) => <option key={track.id} value={track.id}>{track.name}</option>)}
         </select>
       </label>}
       {activeTarget === "bus" && <label className="effect-track-target">
         <span>Bus</span>
         <select data-testid="select-effect-bus" value={selectedBus?.id ?? ""} onChange={(event) => onSelectBus(event.target.value)}>
+          {!selectedBus && <option value="" disabled>{selectedBusId ? "Selected bus unavailable" : "No bus selected"}</option>}
           {session.buses.map((bus) => <option key={bus.id} value={bus.id}>{bus.name}</option>)}
         </select>
       </label>}
-      {effects.length > 0
+      {!targetAvailable
+        ? <p className="effect-chain-empty workflow-target-unavailable" role="status">This {activeTarget} is no longer available. Choose an existing target before changing its effect chain.</p>
+        : effects.length > 0
         ? <EffectChainEditor effects={effects} onChange={updateChain} />
         : <p className="effect-chain-empty">This chain is empty. Search for an effect and add it.</p>}
     </section>
@@ -367,7 +390,7 @@ export function EffectsPanel({
           </select>
         </label>
         <label className="preset-name-input"><span className="sr-only">Preset name</span><input data-testid="input-effect-preset-name" value={presetName} maxLength={80} onChange={(event) => setPresetName(event.target.value)} placeholder="Name this chain" /></label>
-        <button className="button button-subtle" data-testid="button-save-effect-preset" disabled={busy} onClick={() => void saveCurrentChain()}><Save size={12} />Save</button>
+        <button className="button button-subtle" data-testid="button-save-effect-preset" disabled={busy || !targetAvailable} onClick={() => void saveCurrentChain()}><Save size={12} />Save</button>
       </div>
       {loadError && <p className="effect-preset-error" role="alert" data-testid="status-effect-preset-error">{loadError}</p>}
       <div className="effect-preset-list">
@@ -386,8 +409,8 @@ export function EffectsPanel({
               ? <div className="effect-preset-actions"><button className="icon-button compact" title="Save name" disabled={busy} onClick={() => void renamePreset(preset)}><Check size={12} /></button><button className="icon-button compact" title="Cancel rename" onClick={() => setRenamingId(null)}><X size={12} /></button></div>
               : <>
                 <div className="effect-preset-actions">
-                  <button className="button button-subtle" data-testid={`button-effect-preset-load-${preset.id}`} aria-label={`Replace chain with ${preset.name}`} title="Replace this chain with the preset's available effects" disabled={busy} onClick={() => applyPreset(preset, false)}>Load</button>
-                  <button className="button button-subtle" data-testid={`button-effect-preset-append-${preset.id}`} aria-label={`Append ${preset.name}`} title="Append the available effects to this chain" disabled={busy} onClick={() => applyPreset(preset, true)}>Append</button>
+                  <button className="button button-subtle" data-testid={`button-effect-preset-load-${preset.id}`} aria-label={`Replace chain with ${preset.name}`} title="Replace this chain with the preset's available effects" disabled={busy || !targetAvailable} onClick={() => applyPreset(preset, false)}>Load</button>
+                  <button className="button button-subtle" data-testid={`button-effect-preset-append-${preset.id}`} aria-label={`Append ${preset.name}`} title="Append the available effects to this chain" disabled={busy || !targetAvailable} onClick={() => applyPreset(preset, true)}>Append</button>
                   <button className="icon-button compact" title="Rename preset" disabled={busy} onClick={() => { setRenamingId(preset.id); setRenameValue(preset.name); }}><Pencil size={12} /></button>
                   <button className="icon-button compact" title="Duplicate preset" disabled={busy} onClick={() => void duplicatePreset(preset)}><Copy size={12} /></button>
                   <button className="icon-button compact" title="Export preset JSON" disabled={busy} onClick={() => void exportPreset(preset)}><Download size={12} /></button>

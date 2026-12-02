@@ -13,6 +13,7 @@ import {
 import type { EffectState, SongSession, Track } from "@shared/types";
 import { maxAudioBuses, maxSendsPerSource } from "@shared/audio-routing";
 import "./RoutingPanel.css";
+import "./workflow-panels.css";
 
 type BusSend = {
   id: string;
@@ -51,6 +52,9 @@ type RoutingPanelProps = {
   onSelectTrack(trackId: string): void;
   onEditBusEffects(busId: string): void;
   onNotice(message: string): void;
+  selectedBusId?: string;
+  selectedTargetKind?: "track" | "bus" | "master";
+  onSelectBus?(busId: string): void;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -64,6 +68,9 @@ export function RoutingPanel({
   onSelectTrack,
   onEditBusEffects,
   onNotice,
+  selectedBusId,
+  selectedTargetKind,
+  onSelectBus,
 }: RoutingPanelProps) {
   const routed = session as RoutedSession;
   const buses = routed.buses ?? [];
@@ -323,7 +330,8 @@ export function RoutingPanel({
         {buses.map((bus, index) => {
           const targets = routeOptions(bus.id, "bus");
           const outputAllowed = bus.outputBusId === null || targets.some((target) => target.id === bus.outputBusId);
-          return <article className={`rp-bus ${bus.muted ? "is-muted" : ""}`} key={bus.id} data-testid={`routing-bus-${bus.id}`}>
+          const selected = selectedBusId === bus.id && (selectedTargetKind === undefined || selectedTargetKind === "bus");
+          return <article className={`rp-bus ${bus.muted ? "is-muted" : ""} ${selected ? "selected" : ""}`} key={bus.id} data-testid={`routing-bus-${bus.id}`}>
             <div className="rp-bus-identity">
               <span className="rp-channel-number">{String(index + 1).padStart(2, "0")}</span>
               <span className="rp-bus-icon"><AudioLines size={15} /></span>
@@ -331,6 +339,9 @@ export function RoutingPanel({
                 <strong title={bus.name}>{bus.name}</strong>
                 <span>BUS CHANNEL</span>
               </div>
+              {onSelectBus && <button className="rp-bus-select" type="button" aria-pressed={selected}
+                aria-label={`${selected ? "Selected bus" : "Select bus"} ${bus.name}`}
+                onClick={() => onSelectBus(bus.id)}>{selected ? "Selected" : "Select"}</button>}
               <button className="rp-icon-button" type="button" title={`Rename ${bus.name}`} aria-label={`Rename ${bus.name}`} onClick={() => renameBus(bus)}><Pencil size={13} /></button>
             </div>
             <div className="rp-bus-meter">{renderMeter(`bus:${bus.id}`, `${bus.name} bus`)}</div>

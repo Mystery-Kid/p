@@ -18,6 +18,7 @@ import type {
 import { createDefaultDrumKit, createDefaultSamplerState } from "@shared/instrument-tracks";
 import { AudioEngine, type AudioDevice, type AudioEngineSnapshot } from "../audio/AudioEngine";
 import { secondsPerBeat } from "../audio/time";
+import { hasNativePlugins } from "../audio/native-render";
 import {
   constrainCreatedPitch,
   constrainMovedPitch,
@@ -48,6 +49,8 @@ import { DrumPanel } from "./DrumPanel";
 import { InstrumentBrowser } from "./InstrumentBrowser";
 import { TrackColorPicker, trackColorPalette } from "./TrackColorPicker";
 import "./workspace-layout.css";
+import "./workflow-controls.css";
+import { isIntentionalDrag } from "./pointer-gesture";
 import { TempoChangeDialog } from "./TempoChangeDialog";
 import { adaptSessionTempo } from "../audio/adapt-tempo";
 import { applyTempoChange, isTempo } from "@shared/tempo";
@@ -119,6 +122,8 @@ type EditTool = "select" | "draw" | "erase" | "split";
 
 export function Workstation({ session: initialSession, releaseTitle, onBack, onHome, onSettings, onNewProject, onOpenProject }: WorkstationProps) {
   const [session, setSession] = useState(initialSession);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const [tempoDraft, setTempoDraft] = useState(String(initialSession.tempo));
   const [pendingTempo, setPendingTempo] = useState<number | null>(null);
   const [tempoProgress, setTempoProgress] = useState("");
@@ -156,6 +161,11 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
   const [panel, setPanel] = useState<WorkspacePanel>(initialWorkspace.panel);
   const [activeEditor, setActiveEditor] = useState<ShortcutContext>("arrangement");
   const [selectedEffectBusId, setSelectedEffectBusId] = useState("");
+  const [effectTargetKind, setEffectTargetKind] = useState<"track" | "bus" | "master">("track");
+  const [transportBusy, setTransportBusy] = useState("");
+  const [activeTakeTarget, setActiveTakeTarget] = useState("");
+  const transportOperation = useRef(false);
+  const transportPending = useRef<Promise<void> | null>(null);
   const [nativeEntry, setNativeEntry] = useState<{ kind: "instrument" | "effect"; target: "track" | `bus:${string}` | "master" }>({ kind: "instrument", target: "track" });
   const [notice, setNotice] = useState("");
   const [historyAvailability, setHistoryAvailability] = useState({ canUndo: false, canRedo: false });
@@ -204,6 +214,17 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
   );
   const selected = clips.find(({ clip }) => clip.id === selectedClip);
   const selectedTrackData = session.tracks.find((track) => track.id === selectedTrack);
+  const armedTracks = session.tracks.filter(track => track.type === "audio" && track.recordArmed);
+  const recordingTarget = armedTracks.find(track => track.id === selectedTrack) ?? armedTracks[0];
+  const inputLabel = inputDevices.find(device => device.id === inputDevice)?.label ??
+    (inputDevice ? "Selected input unavailable · choose an input in I/O" : "System default · permission requested on Record");
+  const selectMixTrack = (id: string) => {
+    setSelectedTrack(id); setSelectedEffectBusId(""); setEffectTargetKind("track");
+    if (id !== selectedTrack) { setSelectedClip(null); setSelectedMidiClip(null); setSelectedNote(null); setAllItemsSelected(false); }
+  };
+  const selectMixBus = (id: string) => {
+    setSelectedEffectBusId(id); setEffectTargetKind("bus");
+  };
   const selectedInstrument = session.tracks.find((track) => track.id === selectedTrack && track.type === "instrument");
   const selectedSamplerTrack = session.tracks.find((track) => track.id === selectedTrack && track.type === "sampler");
   const selectedDrumTrack = session.tracks.find((track) => track.id === selectedTrack && track.type === "drum");
@@ -435,7 +456,8 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
 
   useEffect(() => window.prism.onCloseRequested(() => {
     void (async () => {
-      let current = session;
+      await transportPending.current;
+      let current = sessionRef.current;
       if (engine?.snapshot().recording) {
         const take = await engine.stopRecording();
         if (take) current = appendRecordedClip(current, take.clip, take.trackId);
@@ -499,6 +521,16 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     try { await task(); } catch (cause) {
       setEngineError(cause instanceof Error ? cause.message : "The audio operation failed.");
     }
+  };
+  const runTransport = (label: string, task: () => Promise<void>) => {
+    if (transportOperation.current || busy || nativePreparing) return Promise.resolve();
+    transportOperation.current = true;
+    setTransportBusy(label);
+    const operation = safe(task).finally(() => {
+      transportOperation.current = false; transportPending.current = null; setTransportBusy("");
+    });
+    transportPending.current = operation;
+    return operation;
   };
   useEffect(() => { setTempoDraft(String(session.tempo)); }, [session.tempo]);
   useEffect(() => () => tempoOperation.current?.abort(), []);
@@ -642,8 +674,13 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       await engine.setOutputDevice(outputDevice);
     }
   };
-  const play = () => safe(async () => {
+  const play = () => runTransport("Preparing playback", async () => {
     if (!engine || nativePreparing) return;
+    if (engine.snapshot().recording) {
+      await engine.stopRecording();
+      engine.pause(); setRecording(false);
+      return;
+    }
     if (snapshot.status === "playing") {
       const position = engine.pause();
       setSnapshot((old) => ({ ...old, status: "stopped", position }));
@@ -652,15 +689,16 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       await engine.start(session, snapshot.position);
     }
   });
-  const stop = () => safe(async () => {
+  const stop = (returnToStart = false) => runTransport("Finishing audio", async () => {
     window.dispatchEvent(new Event("prism:cancel-native-prepared"));
     await window.prism.nativeAudioStopPrepared();
-    if (recording && engine) await engine.stopRecording();
-    const position = engine?.stop(false) ?? 0;
+    if (engine?.snapshot().recording) await engine.stopRecording();
+    const position = engine?.stop(returnToStart) ?? 0;
     setRecording(false);
     setSnapshot((old) => ({ ...old, status: "stopped", position }));
   });
   const seek = (seconds: number) => {
+    if (recording || transportOperation.current) return;
     const position = Math.max(0, Math.min(duration, seconds));
     engine?.seek(position);
     setSnapshot((old) => ({ ...old, position }));
@@ -776,13 +814,14 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
   };
   const selectArrangementTrack = (track: Track) => {
     setSelectedTrack(track.id);
+    setSelectedEffectBusId(""); setEffectTargetKind("track");
     setSelectedMidiClip(track.midiClips?.[0]?.id ?? null);
     setSelectedClip(null);
     setSelectedNote(null);
     setActiveEditor("arrangement");
   };
   const removeTrack = (trackId: string) => {
-    if (recording) return;
+    if (recording || transportOperation.current) return;
     const track = session.tracks.find((item) => item.id === trackId);
     if (!track) return;
     const warning = track.clips.length > 0
@@ -825,16 +864,19 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     setPanel("clip");
     setActiveEditor("arrangement");
   });
-  const toggleRecord = () => safe(async () => {
+  const toggleRecord = () => runTransport(recording ? "Saving take" : "Starting take", async () => {
     if (!engine) return;
     if (recording) { await engine.stopRecording(); setRecording(false); return; }
-    const armed = session.tracks.find((track) => track.recordArmed && track.type === "audio");
+    const armed = recordingTarget;
     if (!armed) { setEngineError("Arm an audio track before recording."); return; }
+    setActiveTakeTarget(armed.name);
     await window.prism.saveSession(session);
     await applyOutputDevice();
     await engine.startRecording(session, armed.id, inputDevice, monitoring, {
       onComplete: ({ clip, trackId }) => {
-        setSession((current) => appendRecordedClip(current, clip, trackId));
+        const next = appendRecordedClip(sessionRef.current, clip, trackId);
+        sessionRef.current = next; setSession(next);
+        setSelectedTrack(trackId);
         setSelectedClip(clip.id);
         setPanel("clip");
         setActiveEditor("arrangement");
@@ -856,7 +898,8 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     setSaveStatus("saving");
     setSaveError("");
     try {
-      let current = session;
+      await transportPending.current;
+      let current = sessionRef.current;
       if (engine?.snapshot().recording) {
         const take = await engine.stopRecording();
         if (take) current = appendRecordedClip(current, take.clip, take.trackId);
@@ -893,7 +936,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     await window.prism.requestExit();
   });
   const undo = () => {
-    if (recording) return;
+    if (recording || transportOperation.current || busy) return;
     history.current = recordSessionSnapshot(history.current, session, historyLimit);
     const result = undoSessionHistory(history.current);
     if (!result.value) return;
@@ -902,7 +945,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     setHistoryAvailability(sessionHistoryAvailability(history.current));
   };
   const redo = () => {
-    if (recording) return;
+    if (recording || transportOperation.current || busy) return;
     history.current = recordSessionSnapshot(history.current, session, historyLimit);
     const result = redoSessionHistory(history.current);
     if (!result.value) return;
@@ -913,13 +956,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
   const leave = async (navigate: () => void) => {
     setSaveStatus("saving");
     try {
-      let current = session;
-      if (engine?.snapshot().recording) {
-        const take = await engine.stopRecording();
-        if (take) current = appendRecordedClip(current, take.clip, take.trackId);
-        setSession(current);
-      }
-      await window.prism.saveSession(current);
+      await flushBeforeProjectAction();
       setSaveStatus("saved");
       navigate();
     }
@@ -1143,7 +1180,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     if (ids.length === 0) return;
     const currentIndex = ids.indexOf(selectedTrack);
     const origin = currentIndex < 0 ? (direction > 0 ? -1 : 0) : currentIndex;
-    setSelectedTrack(ids[(origin + direction + ids.length) % ids.length]);
+    selectMixTrack(ids[(origin + direction + ids.length) % ids.length]);
   };
 
   const executeCommand = (commandId: ShortcutCommandId) => {
@@ -1156,12 +1193,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       case "transport.loop": toggleLoop(); break;
       case "transport.metronome": setSession((current) => ({ ...current, metronomeEnabled: !current.metronomeEnabled })); break;
       case "transport.home":
-        void safe(async () => {
-          if (recording) await engine?.stopRecording();
-          engine?.stop(true);
-          setRecording(false);
-          setSnapshot((old) => ({ ...old, status: "stopped", position: 0 }));
-        });
+        void stop(true);
         break;
       case "transport.stepBack": seek(snapshot.position - beatSeconds / 4); break;
       case "transport.stepForward": seek(snapshot.position + beatSeconds / 4); break;
@@ -1411,12 +1443,12 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       }
       case "panel.mixer": setPanel("mixer"); setActiveEditor("mixer"); break;
       case "panel.piano": setPanel("piano"); setActiveEditor("piano"); break;
-      case "panel.effects": setSelectedEffectBusId(""); setPanel("effects"); setActiveEditor("effects"); break;
+      case "panel.effects": setPanel("effects"); setActiveEditor("effects"); break;
       case "panel.routing": setPanel("routing"); setActiveEditor("routing"); break;
       case "mixer.previousTrack": moveTrackSelection(-1); break;
       case "mixer.nextTrack": moveTrackSelection(1); break;
-      case "effects.previousTrack": setSelectedEffectBusId(""); moveTrackSelection(-1); break;
-      case "effects.nextTrack": setSelectedEffectBusId(""); moveTrackSelection(1); break;
+      case "effects.previousTrack": setEffectTargetKind("track"); setSelectedEffectBusId(""); moveTrackSelection(-1); break;
+      case "effects.nextTrack": setEffectTargetKind("track"); setSelectedEffectBusId(""); moveTrackSelection(1); break;
       case "help.shortcuts": setShortcutDialogOpen(true); break;
     }
   };
@@ -1726,10 +1758,10 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
 
     <section className="transport-bar">
       <div className="transport-actions">
-        <button className="transport-button" data-testid="button-return-start" title="Return to start" onClick={() => { void safe(async () => { if (recording) await engine?.stopRecording(); engine?.stop(true); setRecording(false); setSnapshot((old) => ({ ...old, status: "stopped", position: 0 })); }); }}><SkipBack size={16} /></button>
-        <button className="transport-play" data-testid="button-play-pause" aria-label={snapshot.status === "playing" ? "Pause" : "Play"} onClick={() => void play()}>{snapshot.status === "playing" ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button>
-        <button className="transport-button" data-testid="button-stop" title="Stop" onClick={() => void stop()}><CircleStop size={17} /></button>
-        <button className={`transport-record ${recording ? "recording" : ""}`} data-testid="button-record" aria-label={recording ? "Stop recording" : "Record"} onClick={() => void toggleRecord()}><Circle size={15} fill="currentColor" /></button>
+        <button className="transport-button" data-testid="button-return-start" aria-label="Return to start" title={`Stop and return to start (${formatShortcut(shortcutBindings["transport.home"], platform)})`} disabled={!!transportBusy || !!busy || nativePreparing} onClick={() => void stop(true)}><SkipBack size={16} /></button>
+        <button className="transport-play" data-testid="button-play-pause" disabled={!engine || !!transportBusy || !!busy || nativePreparing} aria-label={snapshot.status === "playing" ? "Pause" : "Play"} title={`Play / pause at current position (${formatShortcut(shortcutBindings["transport.toggle"], platform)})${recording ? " · finishes the take before pausing" : ""}`} aria-pressed={snapshot.status === "playing"} onClick={() => void play()}>{snapshot.status === "playing" ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button>
+        <button className="transport-button" data-testid="button-stop" aria-label="Stop" title={`Stop and keep position (${formatShortcut(shortcutBindings["transport.stop"], platform)})`} disabled={!!transportBusy || !!busy || nativePreparing} onClick={() => void stop()}><CircleStop size={17} /></button>
+        <button className={`transport-record ${recording ? "recording" : ""}`} data-testid="button-record" disabled={!engine || !!transportBusy || !!busy || nativePreparing} aria-pressed={recording} title={`Record / finish take (${formatShortcut(shortcutBindings["transport.record"], platform)})`} aria-label={recording ? "Stop recording" : "Record"} onClick={() => void toggleRecord()}><Circle size={15} fill="currentColor" /></button>
         <span className="transport-position" data-testid="status-playhead">{labelTime(snapshot.position)}</span>
       </div>
       <div className="transport-settings">
@@ -1751,7 +1783,17 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       </div>
     </section>
 
-    <NativePreparedPlayback engine={engine} session={session} recording={recording} busy={Boolean(busy)}
+    <section className={`workflow-recording-status ${recording ? "is-recording" : ""}`} aria-label="Recording setup" data-testid="workflow-recording-setup">
+      <span role="status" data-testid="workflow-transport-status"><b>{transportBusy || (recording ? "Recording" : snapshot.status === "playing" ? "Playing" : "Stopped")}</b></span>
+      <span>Take target <strong>{recording ? activeTakeTarget : recordingTarget?.name ?? "Not armed"}</strong>{!recording && armedTracks.length > 1 && <small> · selected armed track first, otherwise first armed</small>}</span>
+      <span>Input <strong>{inputLabel}</strong></span>
+      <span>Monitor <strong>{monitoring ? recording ? "On" : "On when recording" : "Off"}</strong></span>
+      <button type="button" className="button button-subtle" onClick={() => { setPanel("devices"); setInspectorVisible(true); }}>Input &amp; monitoring</button>
+      {!recordingTarget && <small>Arm an audio track with its R button before recording.</small>}
+      {monitoring && <small>Use headphones to avoid feedback; monitoring includes device latency.</small>}
+      {hasNativePlugins(session) && <small>Buffered VST3: bypass native FX and the native instrument before recording or monitoring. Playback re-prepares after audio edits.</small>}
+    </section>
+    <NativePreparedPlayback engine={engine} session={session} recording={recording} busy={Boolean(busy || transportBusy)}
       onPreparing={setNativePreparing} onBeforePrepare={() => { setMonitoring(false); }} />
 
     {(engineError || saveError || recoveryMessage || visibleSnapshotError || notice) && <div className={`workstation-notice ${engineError || saveError || recoveryMessage || visibleSnapshotError ? "error-notice" : ""}`} role={engineError || saveError || recoveryMessage || visibleSnapshotError ? "alert" : "status"} data-testid="status-workstation-message">
@@ -1760,7 +1802,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       <button data-testid="button-dismiss-message" aria-label="Dismiss message" onClick={() => { setEngineError(""); setSaveError(""); setNotice(""); setRecoveryDismissedTrackId(selectedTrack); setDismissedSnapshotError(snapshot.error ?? ""); }}><X size={14} /></button>
     </div>}
 
-    <section className="arrangement" onPointerDown={() => setActiveEditor("arrangement")}>
+    <section className="arrangement" onFocusCapture={() => setActiveEditor("arrangement")} onPointerDown={() => setActiveEditor("arrangement")}>
       <div className="arrangement-toolbar">
         <div className="arrangement-tools"><span className="panel-label">ARRANGEMENT</span>
           <div className="edit-tool-group" role="group" aria-label="Editing tool">
@@ -1872,7 +1914,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
             }}>
               {Array.from({ length: Math.ceil(duration / barSeconds) + 2 }, (_, index) => <div key={index} className="lane-gridline" style={{ left: `${index * barSeconds * pixelsPerSecond}px` }} />)}
               {track.clips.map((clip) => <ClipBlock key={clip.id} clip={clip} selected={selectedClip === clip.id || allItemsSelected} pps={pixelsPerSecond} snapStep={beatSeconds / 4} snap={snap} tool={editTool} onSelect={() => { setAllItemsSelected(false); setSelectedTrack(track.id); setSelectedClip(clip.id); setSelectedMidiClip(null); setSelectedNote(null); setPanel("clip"); setActiveEditor("arrangement"); }} onUpdate={(update) => updateClip(track.id, clip.id, update)} onDelete={() => removeClip(clip.id)} onSplit={() => splitClipById(clip.id)} onContextMenu={(x, y) => { setSelectedTrack(track.id); setSelectedClip(clip.id); setSelectedNote(null); setPanel("clip"); setActiveEditor("arrangement"); setContextMenu({ kind: "clip", clipId: clip.id, trackId: track.id, x, y }); }} />)}
-              {(track.midiClips ?? []).map((clip) => <MidiClipBlock key={clip.id} clip={clip} notes={track.notes.filter((note) => note.midiClipId === clip.id)} selected={selectedMidiClip === clip.id || allItemsSelected} pps={beatSeconds * pixelsPerSecond} snapStep={1} snap={snap} tool={editTool} onSelect={() => { setAllItemsSelected(false); setSelectedTrack(track.id); setSelectedMidiClip(clip.id); setSelectedClip(null); setSelectedNote(null); setActiveEditor("arrangement"); }} onOpen={() => openMidiEditor(track.id, clip.id)} onUpdate={(update) => updateMidiClip(track.id, clip.id, update)} onDelete={() => removeMidiClip(track.id, clip.id)} onContextMenu={(x, y) => {
+              {(track.midiClips ?? []).map((clip) => <MidiClipBlock key={clip.id} clip={clip} notes={track.notes.filter((note) => note.midiClipId === clip.id)} selected={selectedMidiClip === clip.id || allItemsSelected} pps={beatSeconds * pixelsPerSecond} snapStep={.25} snap={snap} tool={editTool} onSelect={() => { setAllItemsSelected(false); setSelectedTrack(track.id); setSelectedMidiClip(clip.id); setSelectedClip(null); setSelectedNote(null); setActiveEditor("arrangement"); }} onOpen={() => openMidiEditor(track.id, clip.id)} onUpdate={(update) => updateMidiClip(track.id, clip.id, update)} onSplit={() => splitMidiClipById(clip.id)} onDelete={() => removeMidiClip(track.id, clip.id)} onContextMenu={(x, y) => {
                 setSelectedTrack(track.id); setSelectedMidiClip(clip.id);
                 setContextMenu({ kind: "midiClip", midiClipId: clip.id, trackId: track.id, x, y });
               }} />)}
@@ -1883,7 +1925,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
           {session.tracks.length === 0 && <div className="timeline-empty"><Music2 size={22} /><strong>Start with a track</strong><span>Import audio or create an instrument lane.</span></div>}
         </div>
       </div>
-      <div className="arrangement-footer"><span>{session.tracks.length} {session.tracks.length === 1 ? "track" : "tracks"}</span><span>Local project audio · {session.timeSignature} · {session.tempo} BPM</span></div>
+      <div className="arrangement-footer"><span>{selectedTrackData?.name ?? "No track"} · {selectedNote ? "Note selected" : selectedClip ? "Audio clip selected" : selectedMidiClip ? "MIDI clip selected" : "Track selected"} · {activeEditor === "piano" ? "Piano roll" : "Arrangement"} · {editTool} · {snap ? "¼-beat snap" : "Free grid"}</span><span>Local audio · {session.timeSignature} · {session.tempo} BPM</span></div>
     </section>
 
     {workspaceError && <div className="workstation-notice error-notice" role="alert">{workspaceError}</div>}
@@ -1902,9 +1944,9 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       dockResizeRef.current = null;
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     }} onPointerCancel={() => { dockResizeRef.current = null; }} />}
-    {inspectorVisible ? <section className={`workstation-bottom ${panel === "effects" ? "effects-open" : ""} ${panel === "routing" ? "routing-open" : ""} ${panel === "sampler" ? "sampler-open" : ""} ${panel === "drums" ? "drums-open" : ""}`} style={{ flexBasis: `${dockHeight}px` }} onPointerDown={() => setActiveEditor(activeShortcutContext(panel))}>
+    {inspectorVisible ? <section className={`workstation-bottom ${panel === "effects" ? "effects-open" : ""} ${panel === "routing" ? "routing-open" : ""} ${panel === "sampler" ? "sampler-open" : ""} ${panel === "drums" ? "drums-open" : ""}`} style={{ flexBasis: `${dockHeight}px` }} onFocusCapture={() => setActiveEditor(activeShortcutContext(panel))} onPointerDown={() => setActiveEditor(activeShortcutContext(panel))}>
       <nav className="lower-panel-tabs" aria-label="Workstation panels">
-        {(["mixer", "clip", "piano", "sampler", "drums", "effects", "routing", "devices", "native"] as const).map((tab) => <button key={tab} className={`lower-tab ${panel === tab ? "active" : ""}`} data-testid={`tab-${tab}`} onClick={() => { if (tab === "effects") setSelectedEffectBusId(""); setPanel(tab); setActiveEditor(activeShortcutContext(tab)); }}>{tab === "mixer" ? <SlidersHorizontal size={13} /> : tab === "clip" ? <AudioLines size={13} /> : tab === "piano" || tab === "drums" ? <Music2 size={13} /> : tab === "sampler" || tab === "routing" ? <AudioLines size={13} /> : tab === "effects" ? <Sparkles size={13} /> : tab === "native" ? <PlugZap size={13} /> : <Headphones size={13} />}{tab === "clip" ? "Clip" : tab === "devices" ? "I/O" : tab === "native" ? "VST3" : tab[0].toUpperCase() + tab.slice(1)}</button>)}
+        {(["mixer", "clip", "piano", "sampler", "drums", "effects", "routing", "devices", "native"] as const).map((tab) => <button key={tab} className={`lower-tab ${panel === tab ? "active" : ""}`} data-testid={`tab-${tab}`} aria-pressed={panel === tab} onClick={() => { setPanel(tab); setActiveEditor(activeShortcutContext(tab)); }}>{tab === "mixer" ? <SlidersHorizontal size={13} /> : tab === "clip" ? <AudioLines size={13} /> : tab === "piano" || tab === "drums" ? <Music2 size={13} /> : tab === "sampler" || tab === "routing" ? <AudioLines size={13} /> : tab === "effects" ? <Sparkles size={13} /> : tab === "native" ? <PlugZap size={13} /> : <Headphones size={13} />}{tab === "clip" ? "Clip" : tab === "devices" ? "I/O" : tab === "native" ? "VST3" : tab[0].toUpperCase() + tab.slice(1)}</button>)}
         <InstrumentBrowser
           track={selectedPatternTrack}
           onChange={(id, update) => updateTrack(id, { ...update, nativeInstrument: null })}
@@ -1916,13 +1958,30 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
         </span>}
       </nav>
       {panel === "mixer" && <div className="mixer-channels">
-        {session.tracks.map((track) => <div className="mixer-channel" key={track.id}>
-          <div className="mixer-channel-name"><span className="track-color" style={{ background: track.color }} />{track.name}</div>
+        {session.tracks.map((track) => <div className={`mixer-channel ${effectTargetKind === "track" && selectedTrack === track.id ? "workflow-selected-channel" : ""}`} key={track.id}>
+          <button className="mixer-channel-name" data-testid={`select-mixer-${track.id}`} aria-pressed={effectTargetKind === "track" && selectedTrack === track.id} onClick={() => selectMixTrack(track.id)}><span className="track-color" style={{ background: track.color }} />{track.name}</button>
           <MeterBar meter={snapshot.meters[track.id]} id={track.id} />
           <input className="mixer-fader" data-testid={`input-mixer-volume-${track.id}`} aria-label={`${track.name} mixer volume`} type="range" min="0" max="1.25" step=".01" value={track.volume} onChange={(event) => updateTrack(track.id, { volume: Number(event.target.value) })} />
           <div className="mixer-fader-value">{Math.round(track.volume * 100)}%</div>
+          <label className="workflow-pan">Pan <input aria-label={`${track.name} mixer pan`} type="range" min="-1" max="1" step=".01" value={track.pan} onChange={event => updateTrack(track.id, { pan: Number(event.target.value) })} /><output>{track.pan === 0 ? "C" : `${Math.round(Math.abs(track.pan) * 100)}${track.pan < 0 ? "L" : "R"}`}</output></label>
+          <div className="workflow-channel-actions">
+            <button aria-label={`Mute ${track.name}`} aria-pressed={track.muted} onClick={() => updateTrack(track.id, { muted: !track.muted })}>M</button>
+            <button aria-label={`Solo ${track.name}`} aria-pressed={track.solo} onClick={() => updateTrack(track.id, { solo: !track.solo })}>S</button>
+            <button aria-label={`Effects for ${track.name}`} onClick={() => { selectMixTrack(track.id); setPanel("effects"); }}>FX</button>
+          </div>
         </div>)}
-        <div className="mixer-channel master-channel"><div className="mixer-channel-name">MASTER</div><MeterBar meter={snapshot.meters.master} id="master" /><input className="mixer-fader" data-testid="input-master-volume" aria-label="Master volume" type="range" min="0" max="1.5" step=".01" value={session.masterVolume} onChange={(event) => setSession((current) => ({ ...current, masterVolume: Number(event.target.value) }))} /><div className="mixer-fader-value">{Math.round(session.masterVolume * 100)}%</div></div>
+        {session.buses.map(bus => <div className={`mixer-channel ${effectTargetKind === "bus" && selectedEffectBusId === bus.id ? "workflow-selected-channel" : ""}`} key={bus.id}>
+          <button className="mixer-channel-name" data-testid={`select-mixer-bus-${bus.id}`} aria-pressed={effectTargetKind === "bus" && selectedEffectBusId === bus.id} onClick={() => selectMixBus(bus.id)}>{bus.name} · BUS</button>
+          <MeterBar meter={snapshot.meters[`bus:${bus.id}`]} id={`bus:${bus.id}`} />
+          <input className="mixer-fader" aria-label={`${bus.name} bus volume`} type="range" min="0" max="1.5" step=".01" value={bus.level} onChange={event => setSession(current => ({ ...current, buses: current.buses.map(item => item.id === bus.id ? { ...item, level: Number(event.target.value) } : item) }))} />
+          <output className="mixer-fader-value">{Math.round(bus.level * 100)}%</output>
+          <div className="workflow-channel-actions">
+            <button aria-label={`Mute bus ${bus.name}`} aria-pressed={bus.muted} onClick={() => setSession(current => ({ ...current, buses: current.buses.map(item => item.id === bus.id ? { ...item, muted: !item.muted } : item) }))}>M</button>
+            <button aria-label={`Solo bus ${bus.name}`} aria-pressed={bus.solo} onClick={() => setSession(current => ({ ...current, buses: current.buses.map(item => item.id === bus.id ? { ...item, solo: !item.solo } : item) }))}>S</button>
+            <button aria-label={`Effects for bus ${bus.name}`} onClick={() => { selectMixBus(bus.id); setPanel("effects"); }}>FX</button>
+          </div>
+        </div>)}
+        <div className={`mixer-channel master-channel ${effectTargetKind === "master" ? "workflow-selected-channel" : ""}`}><button className="mixer-channel-name" data-testid="select-mixer-master" aria-pressed={effectTargetKind === "master"} onClick={() => setEffectTargetKind("master")}>MASTER</button><MeterBar meter={snapshot.meters.master} id="master" /><input className="mixer-fader" data-testid="input-master-volume" aria-label="Master volume" type="range" min="0" max="1.5" step=".01" value={session.masterVolume} onChange={(event) => setSession((current) => ({ ...current, masterVolume: Number(event.target.value) }))} /><div className="mixer-fader-value">{Math.round(session.masterVolume * 100)}%</div><button className="button button-subtle" onClick={() => { setEffectTargetKind("master"); setPanel("effects"); }}>Master FX</button></div>
       </div>}
       {panel === "clip" && <div className="clip-inspector">
         {selected ? <><div className="clip-inspector-title"><span className="eyebrow">Selected audio clip</span><strong>{selected.clip.name}</strong><small>{selected.track.name} · {formatSeconds(selected.clip.durationSeconds)}</small></div>
@@ -2039,19 +2098,24 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       {panel === "routing" && <RoutingPanel
         session={session}
         selectedTrackId={selectedTrack}
+        selectedBusId={selectedEffectBusId}
+        selectedTargetKind={effectTargetKind}
+        onSelectBus={selectMixBus}
         meters={snapshot.meters}
         allowedBusTargets={(busId) => getAllowedBusTargets(session.tracks, session.buses, busId)}
         onChange={setSession}
-        onSelectTrack={setSelectedTrack}
-        onEditBusEffects={(busId) => { setSelectedEffectBusId(busId); setPanel("effects"); setActiveEditor("effects"); }}
+        onSelectTrack={selectMixTrack}
+        onEditBusEffects={(busId) => { selectMixBus(busId); setPanel("effects"); setActiveEditor("effects"); }}
         onNotice={setNotice}
       />}
       {panel === "effects" && <EffectsPanel
         session={session}
         selectedTrackId={selectedTrack}
         selectedBusId={selectedEffectBusId}
-        onSelectTrack={setSelectedTrack}
-        onSelectBus={setSelectedEffectBusId}
+        targetKind={effectTargetKind}
+        onTargetKindChange={setEffectTargetKind}
+        onSelectTrack={selectMixTrack}
+        onSelectBus={selectMixBus}
         onUpdateTrackEffects={(trackId, effects) => updateTrack(trackId, { effects })}
         onUpdateBusEffects={(busId, effects) => setSession((current) => ({ ...current, buses: current.buses.map((bus) => bus.id === busId ? { ...bus, effects } : bus) }))}
         onUpdateMasterEffects={(effects) => setSession((current) => ({ ...current, masterEffects: effects }))}
@@ -2145,6 +2209,7 @@ function ClipBlock({ clip, selected, pps, snap, snapStep, tool, onSelect, onUpda
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
     const state = drag.current; if (!state) return;
+    if (!preview && !isIntentionalDrag(state.x, 0, event.clientX, 0)) return;
     const delta = (event.clientX - state.x) / pps;
     const quantize = (value: number) => snap ? Math.max(0, Math.round(value / snapStep) * snapStep) : Math.max(0, value);
     if (state.edge === "move") setPreview({ start: quantize(state.start + delta), duration: state.duration, source: clip.sourceStartSeconds });
@@ -2185,7 +2250,7 @@ function ClipBlock({ clip, selected, pps, snap, snapStep, tool, onSelect, onUpda
     const x = index + 0.5;
     return `M${x} ${50 - amplitude}V${50 + amplitude}`;
   }).join("");
-  return <div className={`audio-clip ${selected ? "selected" : ""}`} data-testid={`clip-${clip.id}`} style={{ left: `${start * pps}px`, width: `${Math.max(1, width * pps)}px` }} onClick={(event) => { event.stopPropagation(); if (tool === "erase") onDelete(); else if (tool === "split") onSplit(); else onSelect(); }} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event.clientX, event.clientY); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}>
+  return <div className={`audio-clip ${selected ? "selected" : ""}`} data-testid={`clip-${clip.id}`} style={{ left: `${start * pps}px`, width: `${Math.max(1, width * pps)}px` }} tabIndex={0} role="group" aria-label={`Audio clip ${clip.name}${selected ? ", selected" : ""}`} onKeyDown={event => { if (event.target === event.currentTarget && event.key === "Enter") { event.preventDefault(); onSelect(); } }} onClick={(event) => { event.stopPropagation(); if (tool === "erase") onDelete(); else if (tool === "split") onSplit(); else onSelect(); }} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event.clientX, event.clientY); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { setPreview(null); drag.current = null; }}>
     <button className="trim-edge trim-left" data-testid={`trim-left-${clip.id}`} aria-label="Trim clip start" onPointerDown={(event) => begin(event, "left")} />
     <div className="clip-body" onPointerDown={(event) => begin(event, "move")}><div className="clip-topline"><span className="clip-label">{clip.name}</span><button data-testid={`button-delete-clip-${clip.id}`} aria-label={`Delete ${clip.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onDelete(); }}><X size={12} /></button></div>
       <svg className="waveform" viewBox={`0 0 ${Math.max(1, visibleWaveform.length)} 100`} preserveAspectRatio="none" role="img" aria-label={`${clip.name} source waveform`}>
@@ -2198,7 +2263,7 @@ function ClipBlock({ clip, selected, pps, snap, snapStep, tool, onSelect, onUpda
   </div>;
 }
 
-function MidiClipBlock({ clip, notes, selected, pps, snap, snapStep, tool, onSelect, onOpen, onUpdate, onDelete, onContextMenu }: {
+function MidiClipBlock({ clip, notes, selected, pps, snap, snapStep, tool, onSelect, onOpen, onUpdate, onDelete, onSplit, onContextMenu }: {
   clip: MidiClip;
   notes: MidiNote[];
   selected: boolean;
@@ -2210,6 +2275,7 @@ function MidiClipBlock({ clip, notes, selected, pps, snap, snapStep, tool, onSel
   onOpen: () => void;
   onUpdate: (update: Partial<MidiClip>) => void;
   onDelete: () => void;
+  onSplit: () => void;
   onContextMenu: (x: number, y: number) => void;
 }) {
   const drag = useRef<{ x: number; start: number; duration: number; side: "move" | "right" } | null>(null);
@@ -2225,6 +2291,7 @@ function MidiClipBlock({ clip, notes, selected, pps, snap, snapStep, tool, onSel
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
     const state = drag.current;
+    if (!preview && !isIntentionalDrag(state.x, 0, event.clientX, 0)) return;
     const rawDelta = (event.clientX - state.x) / pps;
     const quantize = (value: number) => snap ? Math.round(value / snapStep) * snapStep : value;
     if (state.side === "move") {
@@ -2239,10 +2306,10 @@ function MidiClipBlock({ clip, notes, selected, pps, snap, snapStep, tool, onSel
   };
   return <div className={`midi-clip ${selected ? "selected" : ""}`} data-testid={`midi-clip-${clip.id}`}
     style={{ left: `${start * pps}px`, width: `${Math.max(1, duration * pps)}px` }}
-    onClick={(event) => { event.stopPropagation(); if (tool === "erase") onDelete(); else if (tool === "select") onSelect(); }}
+    onClick={(event) => { event.stopPropagation(); if (tool === "erase") onDelete(); else if (tool === "split") onSplit(); else onSelect(); }}
     onDoubleClick={(event) => { event.stopPropagation(); onOpen(); }}
     onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event.clientX, event.clientY); }}
-    onPointerMove={move} onPointerUp={finish} onPointerCancel={finish}>
+    onPointerMove={move} onPointerUp={finish} onPointerCancel={() => { setPreview(null); drag.current = null; }}>
     <button className="midi-clip-body" type="button" title={`${clip.name} · ${notes.length} notes · double-click to edit`} onPointerDown={(event) => begin(event, "move")}>
       <span className="midi-clip-name">{clip.name}</span>
       <span className="midi-clip-notes">{notes.map((note) => <i key={note.id} style={{

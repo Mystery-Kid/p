@@ -106,6 +106,8 @@ export class AudioEngine {
   private recordingComplete: (() => void) | null = null;
   private recordingFailed: ((error: Error) => void) | null = null;
   private recordingCallbacks: RecordingCallbacks | null = null;
+  private recordingStart: Promise<void> | null = null;
+  private recordingStop: Promise<RecordedTake | null> | null = null;
   private nativeOutputHandoff: Promise<void> = Promise.resolve();
 
   constructor(
@@ -300,11 +302,24 @@ export class AudioEngine {
     }
   }
 
-  async startRecording(
+  startRecording(
     session: SongSession,
     trackId: string,
     deviceId: string,
     monitoring: boolean,
+    callbacks: RecordingCallbacks,
+  ): Promise<void> {
+    if (this.recordingStart || this.recordingStop || this.recordingId) {
+      return Promise.reject(new Error("A take is already starting, recording, or being saved."));
+    }
+    const start = this.beginRecording(session, trackId, deviceId, monitoring, callbacks);
+    this.recordingStart = start;
+    void start.finally(() => { if (this.recordingStart === start) this.recordingStart = null; }).catch(() => {});
+    return start;
+  }
+
+  private async beginRecording(
+    session: SongSession, trackId: string, deviceId: string, monitoring: boolean,
     callbacks: RecordingCallbacks,
   ): Promise<void> {
     if (this.recordingId) throw new Error("A recording is already in progress.");
@@ -343,6 +358,10 @@ export class AudioEngine {
       );
     }
 
+    if (this.disposed) {
+      stream.getTracks().forEach(track => track.stop());
+      throw new Error("The song was closed before recording could start.");
+    }
     const settings = stream.getAudioTracks()[0]?.getSettings();
     const channels: 1 | 2 = settings?.channelCount && settings.channelCount > 1 ? 2 : 1;
     const startAt = context.currentTime + startLeadSeconds;
@@ -357,6 +376,7 @@ export class AudioEngine {
         channels,
         startSeconds: startPosition,
       });
+      if (this.disposed) throw new Error("The song was closed before recording could start.");
       this.recordingId = recordingId;
       this.inputChannels = channels;
       this.recordingPeaks = [];
@@ -440,10 +460,23 @@ export class AudioEngine {
     }
   }
 
-  async stopRecording(): Promise<RecordedTake | null> {
+  stopRecording(): Promise<RecordedTake | null> {
+    if (this.recordingStop) return this.recordingStop;
+    const stop = (async () => {
+      await this.recordingStart;
+      return this.finishRecordingTake();
+    })();
+    this.recordingStop = stop;
+    void stop.finally(() => { if (this.recordingStop === stop) this.recordingStop = null; }).catch(() => {});
+    return stop;
+  }
+
+  private async finishRecordingTake(): Promise<RecordedTake | null> {
     if (!this.recordingId || !this.context || !this.captureNode) return null;
     const recordingId = this.recordingId;
+    let completionTimeout: ReturnType<typeof setTimeout> | undefined;
     const completion = new Promise<void>((resolve, reject) => {
+      completionTimeout = setTimeout(() => reject(new Error("Audio capture did not finish in time. The partial take was preserved for recovery.")), 8000);
       this.recordingComplete = resolve;
       this.recordingFailed = reject;
       if (this.recordingError) reject(this.recordingError);
@@ -466,6 +499,7 @@ export class AudioEngine {
       if (!this.recordingErrorNotified) this.recordingCallbacks?.onError(error);
       throw error;
     } finally {
+      clearTimeout(completionTimeout);
       this.cleanupCapture();
       this.recordingId = null;
       this.recordingCallbacks = null;
@@ -477,6 +511,8 @@ export class AudioEngine {
   }
 
   async cancelRecording(): Promise<void> {
+    if (this.recordingStop) { await this.recordingStop; return; }
+    await this.recordingStart;
     const recordingId = this.recordingId;
     this.captureNode?.port.postMessage({ type: "cancel" });
     await this.recordingQueue.catch(() => undefined);

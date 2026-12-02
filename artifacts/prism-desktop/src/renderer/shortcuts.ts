@@ -210,6 +210,7 @@ export function matchesShortcut(
   binding: string,
   platform: ShortcutPlatform,
 ): boolean {
+  if (event.isComposing) return false;
   const normalized = normalizeShortcut(binding);
   if (!normalized) return false;
   const parts = normalized.split("+");
