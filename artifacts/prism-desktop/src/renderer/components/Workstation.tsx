@@ -1788,7 +1788,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       <span>Take target <strong>{recording ? activeTakeTarget : recordingTarget?.name ?? "Not armed"}</strong>{!recording && armedTracks.length > 1 && <small> · selected armed track first, otherwise first armed</small>}</span>
       <span>Input <strong>{inputLabel}</strong></span>
       <span>Monitor <strong>{monitoring ? recording ? "On" : "On when recording" : "Off"}</strong></span>
-      <button type="button" className="button button-subtle" onClick={() => { setPanel("devices"); setInspectorVisible(true); }}>Input &amp; monitoring</button>
+      <button type="button" className="button button-subtle" onClick={() => { setPanel("devices"); setActiveEditor("mixer"); setInspectorVisible(true); }}>Input &amp; monitoring</button>
       {!recordingTarget && <small>Arm an audio track with its R button before recording.</small>}
       {monitoring && <small>Use headphones to avoid feedback; monitoring includes device latency.</small>}
       {hasNativePlugins(session) && <small>Buffered VST3: bypass native FX and the native instrument before recording or monitoring. Playback re-prepares after audio edits.</small>}
@@ -1967,7 +1967,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
           <div className="workflow-channel-actions">
             <button aria-label={`Mute ${track.name}`} aria-pressed={track.muted} onClick={() => updateTrack(track.id, { muted: !track.muted })}>M</button>
             <button aria-label={`Solo ${track.name}`} aria-pressed={track.solo} onClick={() => updateTrack(track.id, { solo: !track.solo })}>S</button>
-            <button aria-label={`Effects for ${track.name}`} onClick={() => { selectMixTrack(track.id); setPanel("effects"); }}>FX</button>
+            <button aria-label={`Effects for ${track.name}`} onClick={() => { selectMixTrack(track.id); setPanel("effects"); setActiveEditor("effects"); }}>FX</button>
           </div>
         </div>)}
         {session.buses.map(bus => <div className={`mixer-channel ${effectTargetKind === "bus" && selectedEffectBusId === bus.id ? "workflow-selected-channel" : ""}`} key={bus.id}>
@@ -1978,10 +1978,16 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
           <div className="workflow-channel-actions">
             <button aria-label={`Mute bus ${bus.name}`} aria-pressed={bus.muted} onClick={() => setSession(current => ({ ...current, buses: current.buses.map(item => item.id === bus.id ? { ...item, muted: !item.muted } : item) }))}>M</button>
             <button aria-label={`Solo bus ${bus.name}`} aria-pressed={bus.solo} onClick={() => setSession(current => ({ ...current, buses: current.buses.map(item => item.id === bus.id ? { ...item, solo: !item.solo } : item) }))}>S</button>
-            <button aria-label={`Effects for bus ${bus.name}`} onClick={() => { selectMixBus(bus.id); setPanel("effects"); }}>FX</button>
+            <button aria-label={`Effects for bus ${bus.name}`} onClick={() => { selectMixBus(bus.id); setPanel("effects"); setActiveEditor("effects"); }}>FX</button>
           </div>
         </div>)}
-        <div className={`mixer-channel master-channel ${effectTargetKind === "master" ? "workflow-selected-channel" : ""}`}><button className="mixer-channel-name" data-testid="select-mixer-master" aria-pressed={effectTargetKind === "master"} onClick={() => setEffectTargetKind("master")}>MASTER</button><MeterBar meter={snapshot.meters.master} id="master" /><input className="mixer-fader" data-testid="input-master-volume" aria-label="Master volume" type="range" min="0" max="1.5" step=".01" value={session.masterVolume} onChange={(event) => setSession((current) => ({ ...current, masterVolume: Number(event.target.value) }))} /><div className="mixer-fader-value">{Math.round(session.masterVolume * 100)}%</div><button className="button button-subtle" onClick={() => { setEffectTargetKind("master"); setPanel("effects"); }}>Master FX</button></div>
+        <div className={`mixer-channel master-channel ${effectTargetKind === "master" ? "workflow-selected-channel" : ""}`}>
+          <button className="mixer-channel-name" data-testid="select-mixer-master" aria-pressed={effectTargetKind === "master"} onClick={() => setEffectTargetKind("master")}>MASTER</button>
+          <MeterBar meter={snapshot.meters.master} id="master" />
+          <input className="mixer-fader" data-testid="input-master-volume" aria-label="Master volume" type="range" min="0" max="1.5" step=".01" value={session.masterVolume} onChange={(event) => setSession((current) => ({ ...current, masterVolume: Number(event.target.value) }))} />
+          <div className="mixer-fader-value">{Math.round(session.masterVolume * 100)}%</div>
+          <button className="button button-subtle" onClick={() => { setEffectTargetKind("master"); setPanel("effects"); setActiveEditor("effects"); }}>Master FX</button>
+        </div>
       </div>}
       {panel === "clip" && <div className="clip-inspector">
         {selected ? <><div className="clip-inspector-title"><span className="eyebrow">Selected audio clip</span><strong>{selected.clip.name}</strong><small>{selected.track.name} · {formatSeconds(selected.clip.durationSeconds)}</small></div>

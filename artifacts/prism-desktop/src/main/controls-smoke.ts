@@ -8,6 +8,7 @@ export async function verifyInstalledControls(window: BrowserWindow, directory: 
     const $=id=>document.querySelector('[data-testid="'+id+'"]');
     const assert=(v,m)=>{if(!v)throw new Error(m)};
     const wait=async(fn,label)=>{for(let i=0;i<120;i++){const r=await fn();if(r)return r;await new Promise(r=>setTimeout(r,50))}throw new Error('Controls timeout: '+label)};
+    const click=async(id)=>{const node=await wait(() => $(id),id);node.click();await new Promise(r=>setTimeout(r,0));};
     const read=async()=>{const r=(await window.prism.listReleases()).find(r=>r.title==='Installed app persistence check');return window.prism.getSession(r.songIds[0])};
     const musical=(${musicalSnapshot.toString()});
     const value=(element,next)=>{Object.getOwnPropertyDescriptor(element.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(element,next);element.dispatchEvent(new Event(element.tagName==='SELECT'?'change':'input',{bubbles:true}));};
@@ -45,11 +46,11 @@ export async function verifyInstalledControls(window: BrowserWindow, directory: 
   await evaluate(`
     await new Promise(r=>setTimeout(r,500));
     assert(musical(await read())===localStorage.getItem('prism.smoke.controls-baseline'),'Selection jitter or cancelled note drag changed music');
-    $('tab-mixer').click();$('select-mixer-master').click();$('tab-effects').click();
+    await click('tab-mixer');await click('select-mixer-master');await click('tab-effects');
     assert($('select-effect-chain-target').value==='master','Mixer Master did not reach FX');
-    $('tab-routing').click();$('tab-effects').click();
+    await click('tab-routing');await click('tab-effects');
     assert($('select-effect-chain-target').value==='master','Master target reset on panel switch');
-    $('tab-mixer').click();$('select-mixer-smoke-instrument').click();$('tab-effects').click();
+    await click('tab-mixer');await click('select-mixer-smoke-instrument');await click('tab-effects');
     assert($('select-effect-chain-target').value==='track' && $('select-effect-track').value==='smoke-instrument','Track target not synchronized');
     const input=$('input-effects-search');input.focus();value(input,'chorus');
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));
@@ -64,26 +65,28 @@ export async function verifyInstalledControls(window: BrowserWindow, directory: 
   await evaluate(`
     const ruler=$('timeline-ruler'), bounds=ruler.getBoundingClientRect();
     ruler.dispatchEvent(new MouseEvent('click',{clientX:bounds.left+54,clientY:bounds.top+10,bubbles:true}));
-    $('button-tool-split').click();
+    await click('button-tool-split');
   `);
   await evaluate(`
-    $('midi-clip-workspace-midi').click();
+    await click('midi-clip-workspace-midi');
     await wait(async()=>(await read()).tracks.find(t=>t.id==='smoke-instrument').midiClips.length===2,'MIDI split tool persisted');
-    $('button-undo').click();
+    await click('button-undo');
     await wait(async()=>musical(await read())===localStorage.getItem('prism.smoke.controls-baseline'),'split undo restored exact notes');
-    $('button-tool-select').click();
-    $('tab-routing').click();document.querySelector('.rp-add-bus').click();
+    await click('button-tool-select');
+    await click('tab-routing');document.querySelector('.rp-add-bus').click();
   `);
   await evaluate(`
     const name=document.querySelector('#rp-new-bus-name');value(name,'Workflow test bus');name.form.requestSubmit();
     const bus=await wait(async()=>(await read()).buses.find(b=>b.name==='Workflow test bus'),'created bus');
     localStorage.setItem('prism.smoke.controls-bus',bus.id);
     document.querySelector('[data-testid="routing-bus-'+bus.id+'"] .rp-bus-select').click();
-    $('tab-effects').click();
+    await wait(()=>document.querySelector('[data-testid="routing-bus-'+bus.id+'"] .rp-bus-select').getAttribute('aria-pressed')==='true','selected bus feedback');
+    assert(!document.querySelector('.rp-track.selected'),'Routing selected both a bus and a track');
+    await click('tab-effects');
     assert($('select-effect-chain-target').value==='bus' && $('select-effect-bus').value===bus.id,'Routing bus did not reach FX');
-    $('button-browse-add-equalizer').click();
+    await click('button-browse-add-equalizer');
     await wait(async()=>(await read()).buses.find(b=>b.id===bus.id).effects.length===1,'bus effect persisted');
-    $('button-browse-add-reverb').click();
+    await click('button-browse-add-reverb');
     await wait(async()=>(await read()).buses.find(b=>b.id===bus.id).effects.length===2,'second bus effect persisted');
   `);
   await evaluate(`
@@ -93,12 +96,12 @@ export async function verifyInstalledControls(window: BrowserWindow, directory: 
     await wait(async()=>(await read()).buses.find(b=>b.id===busId).effects[0].enabled===false,'bus bypass persisted');
     first.focus();first.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
     await wait(async()=>(await read()).buses.find(b=>b.id===busId).effects[0].type==='reverb','keyboard chain reorder persisted');
-    $('tab-mixer').click();
+    await click('tab-mixer');
     assert($('select-mixer-bus-'+busId).getAttribute('aria-pressed')==='true','Bus target lost when returning to mixer');
-    $('tab-effects').click();
+    await click('tab-effects');
     assert($('select-effect-bus').value===busId,'Bus target reset when returning to FX');
     for(let i=0;i<5;i++){
-      const before=musical(await read());$('button-undo').click();
+      const before=musical(await read());await click('button-undo');
       await wait(async()=>musical(await read())!==before,'undo bus or effect edit');
     }
     assert(musical(await read())===localStorage.getItem('prism.smoke.controls-baseline'),'Undo did not restore routing and effects exactly');
@@ -110,11 +113,13 @@ export async function verifyInstalledControls(window: BrowserWindow, directory: 
     for (const theme of ["theme.prism", "theme.original", "theme.day", "theme.starry"]) {
       await evaluate(`
         document.documentElement.dataset.theme=${JSON.stringify(theme)};
-        $('tab-mixer').click();
+        await click('tab-mixer');
         const play=$('button-play-pause').getBoundingClientRect();
         assert(play.left>=0 && play.right<=innerWidth,'Transport clipped at minimum window size');
         const setup=$('workflow-recording-setup').getBoundingClientRect();
         assert(setup.right<=innerWidth,'Recording setup overflows');
+        const dock=document.querySelector('.workstation-bottom').getBoundingClientRect();
+        assert(dock.bottom<=innerHeight+1,'Dock falls below the minimum-size desktop window');
         $('select-mixer-master').focus();
         assert(document.activeElement===$('select-mixer-master'),'Mixer target cannot retain keyboard focus');
       `);
@@ -122,6 +127,6 @@ export async function verifyInstalledControls(window: BrowserWindow, directory: 
     }
   } finally {
     window.setContentSize(original[0], original[1]);
-    await evaluate(`document.documentElement.dataset.theme='theme.prism';$('tab-mixer').click();`);
+    await evaluate(`document.documentElement.dataset.theme='theme.prism';await click('tab-mixer');`);
   }
 }

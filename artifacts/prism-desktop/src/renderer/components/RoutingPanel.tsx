@@ -388,7 +388,7 @@ export function RoutingPanel({
       : <div className="rp-track-list">
         {audioTracks.map((track, index) => {
           const targets = routeOptions(track.id, "track");
-          const selected = selectedTrackId === track.id;
+          const selected = selectedTrackId === track.id && (selectedTargetKind === undefined || selectedTargetKind === "track");
           const outputAllowed = track.outputBusId === null || targets.some((target) => target.id === track.outputBusId);
           return <article className={`rp-track ${selected ? "selected" : ""}`} key={track.id} data-testid={`routing-track-${track.id}`}>
             <div className="rp-track-main">
