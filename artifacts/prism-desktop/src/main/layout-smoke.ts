@@ -70,6 +70,7 @@ export async function verifyInstalledLayout(window: BrowserWindow, directory: st
           const arrangement=inside(document.querySelector('.arrangement'),'Arrangement');
           assert(arrangement.height>=190,'Arrangement is obscured');
           assert(arrangement.top<=190,'Repeated chrome consumes arrangement space');
+          assert(document.querySelector('.track-selected .track-kind')?.textContent.includes('SELECTED'),'Track selection depends on color alone');
           inside(document.querySelector('.workstation-bottom'),'Lower dock');
           inside($('button-recording-setup'),'Recording setup access');
           inside($('dock-target-context'),'Dock target context');
