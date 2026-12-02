@@ -1,11 +1,7 @@
 /* Workflow affordances share the current theme; no project data is stored here. */
-.workstation .workflow-recording-status {
-  flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center;
-  gap: 6px 18px; padding: 6px 16px; border-bottom: 1px solid var(--line);
-  background: var(--panel); color: var(--muted); font-size: 10px;
-}
+/* The full record configuration lives in the adjacent disclosure; the compact
+   summary remains visible so take-target and active-state context never vanish. */
 .workflow-recording-status strong, .workflow-recording-status b { color: var(--text); }
-.workflow-recording-status.is-recording b { color: var(--red); }
 .workflow-recording-status small { font-size: 9px; }
 .workflow-recording-status .button { height: 25px; font-size: 10px; }
 .workstation .mixer-channel { min-height: 185px; padding: 7px; }
@@ -20,11 +16,3 @@
 .workflow-channel-actions button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .workstation .lower-panel-tabs { overflow-x: auto; flex-shrink: 0; }
 .workstation .lower-tab { flex-shrink: 0; }
-@media (max-width: 1100px) {
-  .workstation { min-width: 660px; }
-  .workstation .transport-bar { height: auto; min-height: 62px; flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
-  .workstation .transport-settings { flex-wrap: wrap; }
-  .workstation .arrangement-toolbar { overflow-x: auto; gap: 12px; }
-  .workstation .arrangement-tools { flex-shrink: 0; }
-  .workstation .workstation-header { overflow-x: auto; }
-}
