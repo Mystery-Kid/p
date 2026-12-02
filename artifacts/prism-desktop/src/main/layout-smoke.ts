@@ -100,6 +100,7 @@ export async function verifyInstalledLayout(window: BrowserWindow, directory: st
     `);
     // Real keyboard activation, not a programmatic click pretending to be one.
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Return" });
+    window.webContents.sendInputEvent({ type: "char", keyCode: "\r" });
     window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Return" });
     await evaluate(`
       await tick();
@@ -109,7 +110,17 @@ export async function verifyInstalledLayout(window: BrowserWindow, directory: st
       inside($('workflow-recording-setup'),'Expanded recording setup');
       assert($('native-prepared-play')===window.__prismLayoutNative,'Opening setup replaced prepared playback');
       delete window.__prismLayoutNative;
-      await click('button-recording-setup');
+      window.__prismLayoutTransport=$('button-play-pause').getAttribute('aria-pressed');
+    `);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Space" });
+    window.webContents.sendInputEvent({ type: "char", keyCode: " " });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Space" });
+    await evaluate(`
+      await tick();
+      const button=$('button-recording-setup'),details=button.closest('details');
+      assert(details ? !details.open : button.getAttribute('aria-expanded')==='false','Space cannot close setup');
+      assert($('button-play-pause').getAttribute('aria-pressed')===window.__prismLayoutTransport,'Setup Space key started global playback');
+      delete window.__prismLayoutTransport;
       await click('select-mixer-master');await click('tab-effects');
       assert($('dock-target-context').textContent.includes('Master'),'FX context lost Master');
       await click('tab-piano');

@@ -215,6 +215,13 @@
   padding-inline: 14px;
 }
 
+.workstation .arrangement-footer {
+  color: var(--theme-muted);
+  background: var(--theme-panel-inset);
+  border-color: var(--theme-line-soft);
+  font-size: 9px;
+}
+
 .workstation .track-controls {
   padding: 8px 8px 6px 11px;
 }
@@ -303,6 +310,7 @@
 .workstation .track-meter-wrap .mixer-meter {
   min-width: 32px;
   height: 6px;
+  margin-top: 0;
 }
 
 .workstation .track-db {
@@ -330,7 +338,7 @@
   .track-controls .track-kind { top: 19px; }
   .track-controls .track-buttons { top: 29px; }
   .track-controls .track-toggle { width: 20px; height: 16px; flex-basis: 20px; }
-  .track-controls .track-meter-wrap { bottom: 31px; }
+  .track-controls .track-meter-wrap { bottom: 27px; }
   .track-controls .track-level { bottom: 16px; }
   .track-controls .track-pan { bottom: 1px; }
 }

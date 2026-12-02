@@ -1501,7 +1501,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       if (isEditableTarget(event.target)) return;
       const element = event.target as Element | null;
       if (event.key === " " && typeof element?.closest === "function" &&
-          element.closest("button, a, [role='button']")) return;
+          element.closest("button, a, summary, [role='button']")) return;
       const context = shortcutStateRef.current.activeEditor;
       const commands = shortcutRegistry.filter((item) =>
         commandIsActive(item, context) &&
@@ -1979,7 +1979,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
             <strong>{panel === "devices" ? "Audio I/O" : panel === "native" ? "VST3 setup" : panel[0].toUpperCase() + panel.slice(1)}</strong>
             <span className="dock-context-divider" aria-hidden="true" />
             <span>{panel === "mixer" || panel === "effects" || panel === "routing"
-              ? effectTargetKind === "master" ? "Master" : effectTargetKind === "bus" ? session.buses.find(bus => bus.id === selectedEffectBusId)?.name ?? "Bus" : selectedTrackData?.name ?? "No track selected"
+              ? effectTargetKind === "master" ? "Master" : effectTargetKind === "bus" ? session.buses.find(bus => bus.id === selectedEffectBusId)?.name ?? "Bus unavailable" : selectedTrackData?.name ?? "No track selected"
               : selectedTrackData?.name ?? "No track selected"}</span>
           </div>
           <button type="button" className="dock-close" data-testid="hide-dock" aria-label="Hide dock" title="Hide dock" onClick={() => setInspectorVisible(false)}><X size={14} /><span>Hide dock</span></button>
