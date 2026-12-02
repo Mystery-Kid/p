@@ -469,8 +469,9 @@ function registerIpcHandlers(): void {
     });
   };
 
+  let startingRecordings = 0;
   const requireStoppedRecording = () => {
-    if (activeRecordings.size) throw new Error("Finish recording before changing or testing native audio devices.");
+    if (activeRecordings.size || startingRecordings) throw new Error("Finish recording before changing or testing native audio devices.");
   };
   handle("prism:native-audio:status", (_event, refresh) => { if (refresh === true) requireStoppedRecording(); return nativeAudio.status(refresh === true); });
   handle("prism:native-audio:probe", (_event, configuration) => nativeAudio.probe(configuration));
@@ -478,6 +479,8 @@ function registerIpcHandlers(): void {
   handle("prism:native-audio:close", () => nativeAudio.close());
   handle("prism:native-audio:test-tone", () => { requireStoppedRecording(); return nativeAudio.testTone(); });
   handle("prism:native-audio:control-panel", (_event, deviceId) => { requireStoppedRecording(); return nativeAudio.controlPanel(deviceId); });
+  handle("prism:native-audio:play-prepared", (_event, audioData) => { requireStoppedRecording(); return nativeAudio.playPrepared(audioData); });
+  handle("prism:native-audio:stop-prepared", () => nativeAudio.stopPrepared());
   app.on("before-quit", () => nativeAudio.dispose());
   handle("prism:native:status", () => nativePlugins.status());
   handle("prism:native:add-folder", () => nativePlugins.addFolder());
@@ -1075,6 +1078,9 @@ function registerIpcHandlers(): void {
     return { id: asset.id, fileName: asset.fileName, mimeType: asset.mimeType } satisfies ProjectAsset;
   });
   handle("prism:audio:recording:start", async (_event, input: RecordingStart) => {
+    ++startingRecordings;
+    try {
+    await nativeAudio.stopPrepared();
     if (
       !Number.isInteger(input.sampleRate) ||
       input.sampleRate < 8_000 ||
@@ -1126,6 +1132,7 @@ function registerIpcHandlers(): void {
       framesWritten: 0,
     });
     return id;
+    } finally { --startingRecordings; }
   });
   handle("prism:audio:recording:append", async (_event, recordingId: string, samples: Float32Array) => {
     const recording = activeRecordings.get(recordingId);

@@ -1,0 +1,121 @@
+.native-prepared {
+  display: block;
+  padding: 0 12px;
+  border: 1px solid var(--line, var(--theme-line, #353a40));
+  border-radius: 6px;
+  color: var(--text, var(--theme-text, #e7e4dd));
+  background: var(--panel, var(--theme-panel, #191c20));
+}
+
+.native-prepared-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 39px;
+  cursor: pointer;
+  list-style: none;
+}
+.native-prepared-summary::-webkit-details-marker { display: none; }
+.native-prepared-summary::after {
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-right: 1px solid var(--muted, var(--theme-muted, #a5a6a6));
+  border-bottom: 1px solid var(--muted, var(--theme-muted, #a5a6a6));
+  content: "";
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 140ms ease;
+}
+.native-prepared[open] .native-prepared-summary::after {
+  transform: rotate(225deg) translate(-2px, -1px);
+}
+.native-prepared-summary:focus-visible { outline: 2px solid var(--accent, var(--theme-accent, #d9b77f)); outline-offset: 2px; }
+.native-prepared-title { font-size: 12px; font-weight: 650; letter-spacing: .01em; }
+.native-prepared-mark {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 2px;
+  background: var(--accent, var(--theme-accent, #d9b77f));
+}
+.native-prepared-badge {
+  margin-left: auto;
+  padding: 2px 5px;
+  border: 1px solid var(--line-soft, var(--theme-line-soft, #292e33));
+  border-radius: 3px;
+  color: var(--muted, var(--theme-muted, #a5a6a6));
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.native-prepared-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 9px 18px;
+  align-items: center;
+  padding: 0 0 11px 16px;
+}
+.native-prepared-copy { min-width: 0; }
+.native-prepared-explainer,
+.native-prepared-setup {
+  margin: 0;
+  color: var(--muted, var(--theme-muted, #a5a6a6));
+  font-size: 11px;
+  line-height: 1.45;
+}
+.native-prepared-setup { margin-top: 4px; color: var(--subtle, var(--theme-subtle, #797d80)); }
+.native-prepared-controls { display: flex; justify-content: flex-end; gap: 7px; }
+.native-prepared-play,
+.native-prepared-stop {
+  min-height: 31px;
+  padding: 0 11px;
+  border: 1px solid var(--line, var(--theme-line, #353a40));
+  border-radius: 4px;
+  color: var(--text, var(--theme-text, #e7e4dd));
+  background: var(--panel-raised, var(--theme-panel-raised, #22262b));
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.native-prepared-play { border-color: transparent; color: #201714; background: var(--accent, var(--theme-accent, #d9b77f)); }
+.native-prepared-play:hover:not(:disabled) { filter: brightness(1.07); }
+.native-prepared-stop:hover { background: var(--panel-hover, var(--theme-panel-raised, #292e33)); }
+.native-prepared-play:disabled { cursor: not-allowed; opacity: .55; }
+.native-prepared-stop:focus-visible,
+.native-prepared-play:focus-visible { outline: 2px solid var(--accent, var(--theme-accent, #d9b77f)); outline-offset: 2px; }
+.native-prepared-status {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 7px;
+  min-height: 18px;
+  color: var(--muted, var(--theme-muted, #a5a6a6));
+  font-size: 10px;
+}
+.native-prepared-status.has-error { color: var(--red, #ef756c); }
+.native-prepared-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--subtle, var(--theme-subtle, #797d80));
+}
+.native-prepared-status.is-playing .native-prepared-status-dot { background: var(--green, #77c69a); }
+.native-prepared-status.has-error .native-prepared-status-dot { background: var(--red, #ef756c); }
+.native-prepared-message { min-width: 0; }
+.native-prepared-time {
+  margin-left: auto;
+  color: var(--text, var(--theme-text, #e7e4dd));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.native-prepared-time span { margin: 0 3px; color: var(--subtle, var(--theme-subtle, #797d80)); }
+
+@media (max-width: 620px) {
+  .native-prepared-content { grid-template-columns: 1fr; }
+  .native-prepared-controls { justify-content: flex-start; }
+  .native-prepared-status { grid-column: auto; align-items: flex-start; }
+  .native-prepared-time { margin-left: auto; }
+}

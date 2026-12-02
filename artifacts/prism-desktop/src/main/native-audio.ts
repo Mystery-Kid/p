@@ -1,12 +1,13 @@
 import { app } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { writeAtomicText } from "./atomic-write";
 import {
   validateNativeAudioConfiguration, type NativeAudioConfiguration,
   type NativeAudioProbe, type NativeAudioStatus,
 } from "../shared/native-audio";
+import { validatePreparedAudio } from "../shared/prepared-audio";
 
 /** IPC/disk stay on this control thread, never on the native device callback. */
 export class NativeAudioManager {
@@ -19,6 +20,8 @@ export class NativeAudioManager {
   private lastError: string | null = null;
   private faulted = false;
   private starting: Promise<void> | null = null;
+  private prepareEpoch = 0;
+  private preparing = false;
   private readonly settingsPath: string;
   constructor(directory: string) { this.settingsPath = join(directory, "native-audio-settings.json"); }
   private fail(message: string): void {
@@ -28,6 +31,7 @@ export class NativeAudioManager {
     this.pending.clear();
   }
   dispose(): void {
+    ++this.prepareEpoch;
     const child = this.child;
     this.child = null; this.output = ""; this.starting = null;
     this.fail("Native audio host was closed.");
@@ -120,6 +124,7 @@ export class NativeAudioManager {
     return this.request("probe", { deviceId: value.deviceId, mode: value.mode, channels: value.channels });
   }
   async open(input: unknown): Promise<NativeAudioStatus> {
+    ++this.prepareEpoch;
     const value = validateNativeAudioConfiguration(input);
     await this.request("open", value);
     try { await writeAtomicText(this.settingsPath, JSON.stringify(value, null, 2)); }
@@ -128,10 +133,49 @@ export class NativeAudioManager {
     return this.status();
   }
   async close(): Promise<NativeAudioStatus> {
+    ++this.prepareEpoch;
     await this.request("close"); this.lastError = null; return this.status();
+  }
+  async stopPrepared(): Promise<void> {
+    ++this.prepareEpoch;
+    // Normal compatibility playback must not launch a Windows host or clear a
+    // fault merely to ensure that no native preview is running.
+    if (this.child) await this.request("close");
+  }
+  async playPrepared(input: unknown): Promise<NativeAudioStatus> {
+    const bytes = validatePreparedAudio(input);
+    if (this.preparing) throw new Error("A native mix is already being prepared.");
+    this.preparing = true;
+    const epoch = ++this.prepareEpoch;
+    let directory: string | null = null;
+    try {
+      const status = await this.status();
+      const config = status.savedConfiguration;
+      if (!status.available) throw new Error(status.error || "Native audio is unavailable.");
+      if (!config) throw new Error("Open and close a native diagnostic stream in Settings > Audio Devices to save a working configuration first.");
+      if (config.mode === "asio" || config.channels !== 2 || config.sampleRate !== 48000) {
+        throw new Error("Prepared song playback needs a saved stereo 48000 Hz WASAPI configuration. No automatic format conversion is performed.");
+      }
+      if (status.active) throw new Error("Close the diagnostic/native stream before starting prepared playback.");
+      if (epoch !== this.prepareEpoch) throw new Error("Native playback preparation was cancelled.");
+      directory = await mkdtemp(join(app.getPath("temp"), "prism-prepared-"));
+      const path = join(directory, "mix.wav");
+      await writeFile(path, bytes, { flag: "wx" });
+      if (epoch !== this.prepareEpoch) throw new Error("Native playback preparation was cancelled.");
+      await this.request("play-prepared", { ...config, path }, 30000);
+      if (epoch !== this.prepareEpoch) {
+        await this.request("close");
+        throw new Error("Native playback preparation was cancelled.");
+      }
+      return this.status();
+    } finally {
+      this.preparing = false;
+      if (directory) await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
   async testTone(): Promise<{ scheduled: boolean; durationMs: number }> { return this.request("test-tone"); }
   async controlPanel(deviceId: unknown): Promise<NativeAudioStatus> {
+    ++this.prepareEpoch;
     if (typeof deviceId !== "string" || !deviceId.startsWith("asio:") || deviceId.length > 2048) throw new Error("Choose an available ASIO device.");
     await this.request("control-panel", { deviceId }, 120000); return this.status();
   }

@@ -91,6 +91,19 @@ export async function verifyInstalledWorkspace(window: BrowserWindow, directory:
       assert(!native.asioCompiled,'Unlicensed ASIO must not be distributed in this build');
       assert(!native.active,'Native diagnostic stream auto-opened');
       assert(!/not included|could not start|timed out|protocol mismatch/i.test(native.error||''),'Packaged native host missing or broken: '+native.error);
+      const prepared=$('native-prepared-play');
+      assert(prepared,'Prepared native playback UI missing');
+      prepared.closest('details').open=true;
+      assert(prepared.closest('details').textContent.includes('BUFFERED'),'Prepared mode must disclose buffered playback');
+      prepared.click();
+      await wait(()=>/configuration|unavailable|Close the active/i.test($('native-prepared-status').textContent),'native setup error instead of false playback');
+      assert(!(await window.prism.nativeAudioStatus()).active,'Prepared preview auto-opened another device');
+      assert(musical(await readSong())===before,'Prepared playback attempt changed musical data');
+      let invalidPreparedRejected=false;
+      try { await window.prism.nativeAudioPlayPrepared(new Uint8Array([0,1,2])); } catch { invalidPreparedRejected=true; }
+      assert(invalidPreparedRejected,'Malformed prepared PCM must be rejected at IPC boundary');
+      await window.prism.nativeAudioStopPrepared();
+      prepared.closest('details').open=false;
       (await menuItem('edit','Preferences')).click();
       await wait(()=>$('settings-tab-audio'),'audio preferences tab');
       $('settings-tab-audio').click();
@@ -107,8 +120,11 @@ export async function verifyInstalledWorkspace(window: BrowserWindow, directory:
     `);
     await captureThemeScreenshot(window, directory, "native-audio-preferences", 450);
     await evaluate(`$('settings-close').click();`);
+    await evaluate(`$('native-prepared-play').closest('details').open=true;`);
+    await captureThemeScreenshot(window, directory, "native-prepared-playback", 450);
+    await evaluate(`$('native-prepared-play').closest('details').open=false;`);
     return ["actual Electron process-restart layout/theme/color persistence", "panel and collapsed state restoration", "Restore Default Workspace preserves musical content and colors", "restored alignment",
-      "packaged native device-host IPC and Audio Devices preferences", "missing native device fails without fallback, settings changes or song changes", "ASIO absent from unlicensed public build; no physical device claims"];
+      "packaged native device-host IPC and Audio Devices preferences", "prepared playback UI, explicit setup failure and malformed PCM rejection", "missing native device fails without fallback, settings changes or song changes", "ASIO absent from unlicensed public build; no physical device claims"];
   }
   await evaluate(`
     (await menuItem('view','Restore Default Workspace')).click();

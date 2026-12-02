@@ -41,6 +41,7 @@ import {
 } from "./arrangement-layout";
 import { EffectsPanel } from "./EffectsPanel";
 import { NativePluginManager } from "./NativePluginManager";
+import { NativePreparedPlayback } from "./NativePreparedPlayback";
 import { RoutingPanel } from "./RoutingPanel";
 import { SamplerPanel } from "./SamplerPanel";
 import { DrumPanel } from "./DrumPanel";
@@ -151,6 +152,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
   const [monitoring, setMonitoring] = useState(false);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState("");
+  const [nativePreparing, setNativePreparing] = useState(false);
   const [panel, setPanel] = useState<WorkspacePanel>(initialWorkspace.panel);
   const [activeEditor, setActiveEditor] = useState<ShortcutContext>("arrangement");
   const [selectedEffectBusId, setSelectedEffectBusId] = useState("");
@@ -318,7 +320,10 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
   }, [engine, recording]);
 
   useEffect(() => {
-    const audio = new AudioEngine((id) => window.prism.assetUrl(id));
+    const audio = new AudioEngine((id) => window.prism.assetUrl(id), async () => {
+      window.dispatchEvent(new Event("prism:cancel-native-prepared"));
+      await window.prism.nativeAudioStopPrepared();
+    });
     setEngine(audio);
     audio.updateSession(session);
     return () => { void audio.dispose(); };
@@ -638,7 +643,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     }
   };
   const play = () => safe(async () => {
-    if (!engine) return;
+    if (!engine || nativePreparing) return;
     if (snapshot.status === "playing") {
       const position = engine.pause();
       setSnapshot((old) => ({ ...old, status: "stopped", position }));
@@ -648,6 +653,8 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     }
   });
   const stop = () => safe(async () => {
+    window.dispatchEvent(new Event("prism:cancel-native-prepared"));
+    await window.prism.nativeAudioStopPrepared();
     if (recording && engine) await engine.stopRecording();
     const position = engine?.stop(false) ?? 0;
     setRecording(false);
@@ -1743,6 +1750,9 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
         <input data-testid="input-transport-master-volume" aria-label="Master output level" type="range" min="0" max="1.5" step=".01" value={session.masterVolume} onChange={(event) => setSession((current) => ({ ...current, masterVolume: Number(event.target.value) }))} />
       </div>
     </section>
+
+    <NativePreparedPlayback engine={engine} session={session} recording={recording} busy={Boolean(busy)}
+      onPreparing={setNativePreparing} onBeforePrepare={() => { setMonitoring(false); }} />
 
     {(engineError || saveError || recoveryMessage || visibleSnapshotError || notice) && <div className={`workstation-notice ${engineError || saveError || recoveryMessage || visibleSnapshotError ? "error-notice" : ""}`} role={engineError || saveError || recoveryMessage || visibleSnapshotError ? "alert" : "status"} data-testid="status-workstation-message">
       <span>{engineError || saveError || recoveryMessage || visibleSnapshotError || notice}</span>

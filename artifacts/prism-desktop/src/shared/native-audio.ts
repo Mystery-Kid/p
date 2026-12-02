@@ -15,6 +15,7 @@ export type NativeAudioStatus = {
     configuration: NativeAudioConfiguration; running: boolean;
     sampleRate: number | null; outputLatencySeconds: number | null;
     clockFrames: number; minimumCallbackFrames: number | null; maximumCallbackFrames: number | null; xruns: number;
+    preparedPlayback: null | { positionFrames: number; totalFrames: number; ended: boolean };
   };
   error: string | null;
   savedConfiguration: NativeAudioConfiguration | null;
@@ -32,6 +33,8 @@ export type NativeAudioBridge = {
   nativeAudioClose: () => Promise<NativeAudioStatus>;
   nativeAudioTestTone: () => Promise<{ scheduled: boolean; durationMs: number }>;
   nativeAudioControlPanel: (deviceId: string) => Promise<NativeAudioStatus>;
+  nativeAudioPlayPrepared: (audioData: Uint8Array) => Promise<NativeAudioStatus>;
+  nativeAudioStopPrepared: () => Promise<void>;
 };
 
 export function validateNativeAudioConfiguration(value: unknown): NativeAudioConfiguration {
