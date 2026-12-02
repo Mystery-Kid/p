@@ -1,6 +1,7 @@
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { MidiNote } from "@shared/types";
 import { isPitchInScale } from "@shared/scales";
+import { isIntentionalDrag } from "./pointer-gesture";
 import {
   getPianoNoteDragUpdate,
   pianoClientToBeat,
@@ -128,6 +129,8 @@ function PianoNote({ note, selected, beatWidth, snap, tool, scaleKey, scaleSnap,
   const pitch = offset?.pitch ?? note.pitch;
   return <div className={`piano-note ${selected ? "selected" : ""} ${tool === "erase" ? "eraser-target" : ""}`}
     data-testid={`piano-note-${note.id}`}
+    role="button" tabIndex={0} aria-pressed={selected} aria-label={`${pitchName(pitch)}, beat ${start + 1}, duration ${duration} beats`}
+    onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onSelect(); } }}
     style={{ left: `${start * beatWidth}px`, width: `${Math.max(1, duration * beatWidth)}px`, top: `${(127 - pitch) * PIANO_ROW_HEIGHT}px` }}
     onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
@@ -150,6 +153,7 @@ function PianoNote({ note, selected, beatWidth, snap, tool, scaleKey, scaleSnap,
     onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event.clientX, event.clientY); }}
     onPointerMove={(event: ReactPointerEvent<HTMLDivElement>) => {
       if (!drag.current) return;
+      if (!offset && !isIntentionalDrag(drag.current.pointerStartX, drag.current.pointerStartY, event.clientX, event.clientY)) return;
       setOffset(getPianoNoteDragUpdate(drag.current, event.clientX, event.clientY, beatWidth, snap, scaleKey, scaleSnap, event.altKey));
     }}
     onPointerUp={() => {

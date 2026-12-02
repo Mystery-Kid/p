@@ -151,7 +151,9 @@ export async function verifyInstalledThemes(window: BrowserWindow, directory: st
     assert(contexts?.length, 'Audio context was not observed');
     window.__prismSmokeContext=contexts[0];
     window.__prismSmokeContextCount=contexts.length;
-    $('button-return-start').click(); $('button-play-pause').click();
+    $('button-return-start').click();
+    await wait(()=>!$('button-play-pause').disabled && $('status-playhead').textContent==='0:00.0', 'return-to-start completion');
+    $('button-play-pause').click();
     await wait(()=>$('button-play-pause').getAttribute('aria-label')==='Pause', 'transport playing');
     window.__prismSmokeAudioTime=contexts[0].currentTime;
     await appearance(); await choose('theme.day');

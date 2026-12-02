@@ -1,6 +1,7 @@
 import type { BrowserWindow } from "electron";
 import { captureThemeScreenshot } from "./theme-smoke";
 import { musicalSnapshot } from "./workspace-smoke-data";
+import { verifyInstalledControls } from "./controls-smoke";
 
 const helpers = `
   const $ = id => document.querySelector('[data-testid="' + id + '"]');
@@ -50,8 +51,8 @@ export async function verifyInstalledWorkspace(window: BrowserWindow, directory:
     // Seed this phase explicitly rather than relying on another phase's tracks.
     const song=await readSong(), base=song.tracks[0];
     const midi={...base,id:'smoke-instrument',name:'Workspace instrument',type:'instrument',color:'#ad21dd',
-      clips:[],notes:[{id:'workspace-note',midiClipId:'workspace-midi',pitch:60,velocity:100,startBeat:0,durationBeats:2}],
-      midiClips:[{id:'workspace-midi',name:'Workspace MIDI',startBeat:0,durationBeats:4}],
+      clips:[],notes:[{id:'workspace-note',midiClipId:'workspace-midi',pitch:60,velocity:100,startBeat:.13,durationBeats:2}],
+      midiClips:[{id:'workspace-midi',name:'Workspace MIDI',startBeat:.13,durationBeats:4}],
       nativeInstrument:null,nativeEffects:[],effects:[],outputBusId:null,sends:[],muted:false,solo:false};
     const audio={...midi,id:'smoke-audio',name:'Workspace audio',type:'audio',color:'#ff8500',
       instrument:null,notes:[],midiClips:[],recordArmed:true};
@@ -126,6 +127,7 @@ export async function verifyInstalledWorkspace(window: BrowserWindow, directory:
     return ["actual Electron process-restart layout/theme/color persistence", "panel and collapsed state restoration", "Restore Default Workspace preserves musical content and colors", "restored alignment",
       "packaged native device-host IPC and Audio Devices preferences", "prepared playback UI, explicit setup failure and malformed PCM rejection", "missing native device fails without fallback, settings changes or song changes", "ASIO absent from unlicensed public build; no physical device claims"];
   }
+  await verifyInstalledControls(window, directory);
   await evaluate(`
     (await menuItem('view','Restore Default Workspace')).click();
     await wait(()=>savedLayout()?.headerWidth===240,'defaults');
