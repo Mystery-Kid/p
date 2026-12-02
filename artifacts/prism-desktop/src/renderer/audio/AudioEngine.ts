@@ -106,9 +106,20 @@ export class AudioEngine {
   private recordingComplete: (() => void) | null = null;
   private recordingFailed: ((error: Error) => void) | null = null;
   private recordingCallbacks: RecordingCallbacks | null = null;
+  private nativeOutputHandoff: Promise<void> = Promise.resolve();
 
-  constructor(assetUrl: (assetId: string) => string) {
+  constructor(
+    assetUrl: (assetId: string) => string,
+    private readonly beforeCompatibilityOutput: () => Promise<void> = async () => {},
+  ) {
     this.assetUrl = assetUrl;
+  }
+
+  private async claimCompatibilityOutput(): Promise<void> {
+    await this.beforeCompatibilityOutput();
+    // If cancellation raced an in-flight suspend, resume only after that
+    // suspend finishes. A stale render must never suspend newer live playback.
+    await this.nativeOutputHandoff;
   }
 
   private async ensureContext(): Promise<AudioContext> {
@@ -138,6 +149,7 @@ export class AudioEngine {
   }
 
   async setOutputDevice(deviceId: string): Promise<void> {
+    await this.claimCompatibilityOutput();
     const context = await this.ensureContext();
     const capable = context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
     if (typeof capable.setSinkId !== "function") {
@@ -183,6 +195,7 @@ export class AudioEngine {
     this.session = session;
     this.lastError = null;
     try {
+      await this.claimCompatibilityOutput();
       const context = await this.ensureContext();
       if (this.disposed || generation !== this.playbackGeneration) return;
       await this.loadSessionAudio(session);
@@ -305,6 +318,7 @@ export class AudioEngine {
       throw new Error("Microphone recording is not available in this desktop environment.");
     }
 
+    await this.claimCompatibilityOutput();
     const context = await this.ensureContext();
     // Capture code is only needed for recording; a worklet load failure must
     // not prevent ordinary audio or built-in instrument playback.
@@ -476,6 +490,22 @@ export class AudioEngine {
     const data = await renderSessionWav(session, (assetId) => this.loadAudio(assetId));
     return window.prism.exportWav({ fileName: session.title, audioData: data });
   }
+  async prepareNativeMix(session: SongSession, isCancelled: () => boolean = () => false): Promise<Uint8Array> {
+    if (this.recordingId) throw new Error("Stop recording before preparing native playback.");
+    this.pause();
+    this.setMonitoring(false);
+    this.stopPreviewSources();
+    const data = await renderSessionWav(session, assetId => this.loadAudio(assetId));
+    if (this.disposed || isCancelled()) throw new Error("Native playback preparation was cancelled.");
+    // Do not keep a compatibility stream playing alongside native output.
+    // Exclusive access may still be rejected by a particular Windows driver;
+    // such failures are surfaced rather than falling back to shared mode.
+    const handoff = this.context?.state === "running" ? this.context.suspend() : Promise.resolve();
+    this.nativeOutputHandoff = handoff.catch(() => undefined);
+    await handoff;
+    if (this.disposed || isCancelled()) throw new Error("Native playback preparation was cancelled.");
+    return data;
+  }
 
   async dispose(): Promise<void> {
     this.disposed = true;
@@ -565,6 +595,7 @@ export class AudioEngine {
   ): Promise<void> {
     this.stopPreviewSources();
     const generation = this.previewGeneration;
+    await this.claimCompatibilityOutput();
     const context = await this.ensureContext();
     if (generation !== this.previewGeneration) return;
     const track = session.tracks.find((item) => item.id === trackId);

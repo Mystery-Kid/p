@@ -36,18 +36,44 @@ class AudioCore {
   uint64_t frame = 0;
   double rate = 48000;
   unsigned channels = 2;
+  // Installed before Pa_StartStream and released only after Pa_CloseStream.
+  // Immutable samples are owned by the control thread for the stream's lifetime.
+  const float* prepared = nullptr;
+  uint64_t preparedFrames = 0, preparedCursor = 0;
 public:
   std::atomic<uint64_t> clock{0};
   std::atomic<unsigned> minimumBlock{0}, maximumBlock{0}, xruns{0};
+  std::atomic<uint64_t> preparedPosition{0};
+  std::atomic<bool> preparedEnded{false};
   static_assert(std::atomic<uint64_t>::is_always_lock_free, "Callback clock must be lock free");
+  static_assert(std::atomic<unsigned>::is_always_lock_free && std::atomic<bool>::is_always_lock_free,
+                "Callback status must be lock free");
   void configure(double sampleRate, unsigned outputChannels) noexcept {
     rate = sampleRate; channels = outputChannels;
   }
   bool enqueue(NoteEvent event) noexcept { return events.push(event); }
+  void setPrepared(const float* samples, uint64_t frames) noexcept {
+    prepared = samples; preparedFrames = frames; preparedCursor = 0;
+    preparedPosition.store(0); preparedEnded.store(false);
+  }
   void render(float* output, unsigned frames) noexcept {
     const auto minimum = minimumBlock.load(std::memory_order_relaxed);
     if (!minimum || frames < minimum) minimumBlock.store(frames, std::memory_order_relaxed);
     if (frames > maximumBlock.load(std::memory_order_relaxed)) maximumBlock.store(frames, std::memory_order_relaxed);
+    if (prepared) {
+      // Stereo format is validated on the control thread before opening.
+      for (unsigned f = 0; f < frames; ++f) {
+        const bool available = preparedCursor < preparedFrames;
+        for (unsigned c = 0; c < channels; ++c)
+          output[f * channels + c] = available ? prepared[preparedCursor * channels + c] : 0.f;
+        if (available) ++preparedCursor;
+      }
+      frame += frames;
+      preparedPosition.store(preparedCursor, std::memory_order_release);
+      preparedEnded.store(preparedCursor == preparedFrames, std::memory_order_release);
+      clock.store(frame, std::memory_order_release);
+      return;
+    }
     for (unsigned f = 0; f < frames; ++f, ++frame) {
       NoteEvent event;
       // Queue length is statically bounded; commands arrive in frame order.

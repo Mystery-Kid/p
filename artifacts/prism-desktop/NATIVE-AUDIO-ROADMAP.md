@@ -70,13 +70,14 @@ than deleting that path.
 
 The user approved this staged parallel native-engine scope. That approval does
 not authorize changing saved sounds or removing the compatibility engine. The
-upgrade must not be marked fully complete while implementation or physical ASIO
-acceptance remains unresolved.
+upgrade must not be marked fully complete while native project implementation or
+physical WASAPI acceptance remains unresolved. The user later excluded ASIO.
 
 ## Licensing decision and distribution gate
 
-The user chose preparation for Steinberg's **proprietary, royalty-free ASIO
-agreement**, not a GPLv3 conversion. This is not evidence of a signed agreement.
+The user initially chose preparation for Steinberg's proprietary agreement, then
+declined it because they do not want to provide personal information. Keep ASIO
+disabled and do not pursue signing. No GPLv3 conversion is authorized.
 Do not sign for the user, bundle proprietary device drivers, publish an ASIO
 binary before the agreement is effective, or redistribute the SDK as a toolkit.
 
@@ -93,5 +94,6 @@ back. Keep WASAPI-only distribution separate from the ASIO release gate.
 - https://raw.githubusercontent.com/PortAudio/portaudio/master/LICENSE.txt
 - https://raw.githubusercontent.com/PortAudio/portaudio/master/CMakeLists.txt
 
-This document records an architectural evaluation, not a claim that a native
-device backend has already been implemented or verified.
+This document records the staged architecture. NATIVE-AUDIO.md describes the
+implemented device host and buffered prepared-song playback, their checks, and
+the still-unfinished realtime graph/recording work.

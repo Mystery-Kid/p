@@ -1,4 +1,5 @@
 #include "audio-core.hpp"
+#include "prepared-pcm.hpp"
 #include <portaudio.h>
 #include <pa_win_wasapi.h>
 #if PRISM_WITH_ASIO
@@ -13,6 +14,8 @@
 #include <memory>
 #include <stdexcept>
 #include <chrono>
+#include <fstream>
+#include <filesystem>
 
 using json = nlohmann::json;
 struct Device { int index; std::string id, name, api; int inputs, outputs; double rate; };
@@ -35,6 +38,7 @@ static std::string utf8(const wchar_t* text) {
 class DeviceHost {
   std::vector<Device> devices;
   std::unique_ptr<prism::AudioCore> core;
+  prism::PreparedPcm prepared;
   PaStream* stream = nullptr;
   json configuration = nullptr;
   bool initialized = false;
@@ -131,7 +135,11 @@ public:
         {"clockFrames",core->clock.load(std::memory_order_acquire)},
         {"minimumCallbackFrames",core->minimumBlock.load() ? json(core->minimumBlock.load()) : json(nullptr)},
         {"maximumCallbackFrames",core->maximumBlock.load() ? json(core->maximumBlock.load()) : json(nullptr)},
-        {"xruns",core->xruns.load()}};
+        {"xruns",core->xruns.load()},
+        {"preparedPlayback",prepared.samples.empty() ? json(nullptr) : json({
+          {"positionFrames",core->preparedPosition.load(std::memory_order_acquire)},
+          {"totalFrames",prepared.samples.size() / prepared.channels},
+          {"ended",core->preparedEnded.load(std::memory_order_acquire)}})}};
     }
     return {{"protocolVersion",1},{"available",initialized},{"asioCompiled",PRISM_WITH_ASIO != 0},
       {"devices",list},{"active",active},{"error",lastError.empty() ? json(nullptr) : json(lastError)}};
@@ -164,6 +172,11 @@ public:
     paCheck(Pa_IsFormatSupported(nullptr,&params,rate));
     core = std::make_unique<prism::AudioCore>();
     core->configure(rate,params.channelCount);
+    if (!prepared.samples.empty()) {
+      require(rate == int(prepared.rate) && params.channelCount == int(prepared.channels),
+              "Prepared song playback requires stereo 48000 Hz; choose matching native settings");
+      core->setPrepared(prepared.samples.data(),prepared.samples.size() / prepared.channels);
+    }
     PaStream* candidate = nullptr;
     paCheck(Pa_OpenStream(&candidate,nullptr,&params,rate,frames,paClipOff,callback,core.get()));
     const auto error = Pa_StartStream(candidate);
@@ -174,7 +187,7 @@ public:
   }
   void close() noexcept {
     if (stream) { Pa_AbortStream(stream); Pa_CloseStream(stream); stream = nullptr; }
-    core.reset(); configuration = nullptr; lastEventFrame = 0;
+    core.reset(); prepared = {}; configuration = nullptr; lastEventFrame = 0;
   }
   json execute(const json& command) {
     require(command.is_object() && command.value("protocolVersion",0) == 1, "Unsupported native audio protocol");
@@ -183,9 +196,33 @@ public:
     if (action == "refresh") { enumerate(); return status(); }
     if (action == "probe") return probe(command);
     if (action == "open") return open(command);
+    if (action == "play-prepared") {
+      require(!stream, "Close the native stream before preparing playback");
+      // Validate real device/format before reading any prepared audio.
+      const auto& value = device(command);
+      PaWasapiStreamInfo wasapi{}; const auto params = parameters(value,command,wasapi);
+      require(integer(command,"sampleRate",48000,48000) == 48000 && params.channelCount == 2,
+              "Prepared song playback requires stereo 48000 Hz native settings");
+      require(command.contains("path") && command["path"].is_string(), "Prepared audio path missing");
+      std::ifstream file(std::filesystem::u8path(command["path"].get<std::string>()),std::ios::binary | std::ios::ate);
+      require(file.good(), "Prepared audio could not be opened");
+      const auto length = file.tellg();
+      require(length >= 48 && length <= static_cast<std::streamoff>(prism::maximumPreparedBytes), "Prepared audio exceeds its limit");
+      std::vector<uint8_t> bytes(static_cast<size_t>(length));
+      file.seekg(0); file.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+      require(file.good(), "Prepared audio read was incomplete");
+      prepared = prism::decodePreparedPcm(bytes);
+      try {
+        auto result = open(command);
+        // File paths are control-thread inputs, not persisted device configuration.
+        configuration.erase("path");
+        return status();
+      } catch (...) { close(); throw; }
+    }
     if (action == "close") { close(); lastError.clear(); return status(); }
     if (action == "test-tone") {
       require(stream && Pa_IsStreamActive(stream) == 1, "Open a native stream before testing output");
+      require(prepared.samples.empty(), "Stop prepared song playback before using the diagnostic tone");
       const auto now = core->clock.load(std::memory_order_acquire);
       require(now >= lastEventFrame, "Wait for the previous diagnostic tone to finish");
       const auto rate = configuration["sampleRate"].get<unsigned>();

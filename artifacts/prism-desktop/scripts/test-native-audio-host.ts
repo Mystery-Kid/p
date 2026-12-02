@@ -32,6 +32,9 @@ try {
   const wrongDevice = { deviceId: "wasapi:missing", mode: "wasapi-shared", channels: 2, sampleRate: 48000, bufferFrames: 256 };
   assert.equal((await request("probe", wrongDevice)).ok, false, "Nonexistent device cannot be probed successfully.");
   assert.equal((await request("open", wrongDevice)).ok, false, "No silent default-device fallback.");
+  assert.equal((await request("play-prepared", { ...wrongDevice, path: "nonexistent.wav" })).ok, false,
+    "Prepared playback cannot silently choose another device.");
+  assert.equal((await request("status")).result.active, null, "Failed playback must leave the stream stopped.");
   assert.equal((await request("test-tone")).ok, false, "Diagnostic output requires an explicitly opened stream.");
   assert.equal((await request("status", { protocolVersion: 999 })).ok, false);
   assert.equal((await request("unsupported")).ok, false);

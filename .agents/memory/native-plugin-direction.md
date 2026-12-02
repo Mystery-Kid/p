@@ -15,3 +15,15 @@ the user chose “Staged native engine (recommended).”
 existing projects playable through the compatibility engine. Keep buffered VST3
 and native realtime capabilities distinct. Freeze existing saved engine sounds;
 use new versioned IDs where native sound parity cannot be guaranteed.
+
+## Output ownership during asynchronous preparation
+
+Cancelling a prepared render must prevent it from suspending newer compatibility
+playback. Compatibility output must also await any suspension already in flight
+before resuming its AudioContext.
+
+**Why:** Offline rendering and output suspension are asynchronous; discarding a
+late PCM result alone does not stop a late suspension from silencing newer audio.
+
+**How to apply:** Treat cancellation and output ownership as a coordinated
+handoff, including recording/audition and unmount, not only the Play button.

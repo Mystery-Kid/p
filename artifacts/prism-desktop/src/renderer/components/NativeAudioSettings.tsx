@@ -257,7 +257,7 @@ export function NativeAudioSettings() {
 
       <div className="native-audio-project-note" role="note">
         <ShieldCheck size={17} />
-        <span><strong>This is not the song engine.</strong> Current projects continue to use Web Audio and buffered VST3. Native realtime project playback, MIDI, and recording are not integrated in this stage.</span>
+        <span><strong>This is not the live song engine.</strong> Normal project transport uses Web Audio and buffered VST3. The workstation also offers a separate buffered prepared-mix preview through WASAPI. Native realtime MIDI, effects, and recording are not integrated.</span>
       </div>
 
       {loading && <div className="native-audio-loading" aria-label="Loading native audio device status"><i /><i /><i /></div>}

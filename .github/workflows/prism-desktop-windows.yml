@@ -90,6 +90,7 @@ jobs:
           pnpm --filter @workspace/prism-desktop exec tsx --test src/renderer/workspace-layout.test.ts
           pnpm --filter @workspace/prism-desktop exec tsx --test src/main/workspace-smoke-data.test.ts
           pnpm --filter @workspace/prism-desktop exec tsx --test src/shared/native-audio.test.ts
+          pnpm --filter @workspace/prism-desktop exec tsx --test src/shared/prepared-audio.test.ts
 
       - name: Check audio rendering, effects, and transport
         shell: pwsh
