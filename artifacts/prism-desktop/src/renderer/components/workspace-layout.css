@@ -1,9 +1,509 @@
-/* A panel's old fixed minimum must not override the user's bounded dock size. */
+/* Arrangement-first desktop composition. Color always comes from the selected studio theme. */
+.workstation {
+  min-width: 960px;
+  min-height: 100%;
+}
+
+.workstation-header {
+  height: 43px;
+  min-height: 43px;
+  gap: 9px;
+  padding-inline: 16px;
+}
+
+.workstation-header .current-song {
+  max-width: min(32vw, 430px);
+  font-size: 11px;
+  letter-spacing: .01em;
+}
+
+.workstation-header .save-indicator {
+  font-variant-numeric: tabular-nums;
+}
+
+.workstation .transport-bar {
+  min-height: 46px;
+  height: 46px;
+  padding-inline: 16px;
+  gap: clamp(10px, 2vw, 28px);
+  justify-content: flex-start;
+}
+
+.workstation .transport-actions {
+  gap: 5px;
+  padding-right: 11px;
+  border-right: 1px solid var(--line);
+}
+
+.workstation .transport-position {
+  min-width: 67px;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--panel-raised, var(--theme-panel-inset, #121416));
+  font: 10px var(--font-mono, "Space Mono", monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.workstation .transport-settings {
+  min-width: 0;
+  gap: 10px;
+}
+
+.workstation .transport-master {
+  min-width: 150px;
+  margin-left: auto;
+}
+
+.workstation .transport-master > span {
+  letter-spacing: .08em;
+}
+
+.workstation-utilities-row {
+  position: relative;
+  z-index: 7;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(270px, .8fr);
+  align-items: start;
+  gap: 14px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--panel);
+}
+
+.workstation-utilities-row > .recording-setup-disclosure,
+.workstation-utilities-row > .native-prepared {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.workstation-utilities-row > .recording-setup-disclosure {
+  position: relative;
+  flex: 0 1 auto;
+}
+
+.recording-setup-disclosure > summary {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+  font-size: 9px;
+}
+
+.recording-setup-disclosure > summary::-webkit-details-marker { display: none; }
+.recording-setup-disclosure > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.recording-setup-led {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border: 1px solid var(--subtle);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.recording-setup-disclosure.is-recording .recording-setup-led {
+  border-color: var(--red);
+  background: var(--red);
+}
+
+.recording-setup-title {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.recording-setup-state {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-setup-disclosure.is-recording .recording-setup-state {
+  border-color: color-mix(in srgb, var(--red) 50%, var(--line));
+  color: var(--text);
+}
+
+.recording-setup-target {
+  min-width: 0;
+  flex: 1 1 145px;
+  max-width: 38%;
+  overflow: hidden;
+  margin-left: auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recording-setup-input {
+  min-width: 0;
+  max-width: 28%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recording-setup-monitor { flex: 0 0 auto; white-space: nowrap; }
+.recording-setup-target strong { color: var(--text); font-weight: 600; }
+.recording-setup-disclosure-mark {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  margin: -3px 2px 0 2px;
+  transform: rotate(45deg);
+  border-right: 1px solid var(--muted);
+  border-bottom: 1px solid var(--muted);
+  transition: transform 140ms ease;
+}
+.recording-setup-disclosure[open] .recording-setup-disclosure-mark { transform: rotate(225deg); }
+
+.workstation .workflow-recording-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--muted);
+  font-size: 10px;
+  min-height: 42px;
+  padding: 8px 16px;
+  gap: 8px 18px;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 0;
+  background: var(--panel-raised);
+}
+
+.workflow-recording-status > span { white-space: nowrap; }
+.workflow-recording-status small { line-height: 1.4; }
+.workflow-recording-status.is-recording b { color: var(--red); }
+
+.workstation .native-prepared {
+  min-height: 30px;
+  padding-inline: 0;
+}
+
+.workstation .native-prepared-summary {
+  min-height: 30px;
+  gap: 7px;
+}
+
+.workstation .native-prepared-title { font-size: 9px; font-weight: 600; }
+.workstation .native-prepared-mark { width: 6px; height: 6px; }
+.workstation .native-prepared-badge { padding: 1px 5px; font-size: 7px; }
+.native-prepared-attention { color: var(--red); font-size: 9px; font-weight: 600; }
+.workstation .native-prepared-content { padding-bottom: 8px; }
+
+.workstation .arrangement {
+  min-height: 0;
+}
+
+.workstation .arrangement-toolbar {
+  min-height: 34px;
+  height: 34px;
+  padding-inline: 14px;
+}
+
+.workstation .arrangement-footer {
+  color: var(--theme-muted);
+  background: var(--theme-panel-inset);
+  border-color: var(--theme-line-soft);
+  font-size: 9px;
+}
+
+.workstation .track-controls {
+  padding: 8px 8px 6px 11px;
+}
+
+.workstation .timeline-track-row { container: track-row / size; }
+
+.workstation .track-color-picker {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+}
+
+.workstation .track-color-choice {
+  width: 8px;
+  height: 20px;
+  min-height: 20px;
+  border-radius: 2px;
+}
+
+.workstation .track-number {
+  position: absolute;
+  top: 8px;
+  left: 20px;
+  color: var(--subtle);
+  font: 8px var(--font-mono, "Space Mono", monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.workstation .track-controls .track-name {
+  top: 7px;
+  left: 42px;
+  width: calc(100% - 55px);
+  max-width: none;
+  color: var(--text);
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.workstation .track-kind {
+  top: 22px;
+  left: 42px;
+  max-width: calc(100% - 52px);
+  overflow: hidden;
+  font-size: 7px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workstation .track-buttons {
+  top: 35px;
+  right: 7px;
+  left: 8px;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.workstation .track-toggle {
+  width: 22px;
+  height: 20px;
+  flex: 0 0 22px;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.workstation .track-toggle[aria-pressed="true"] {
+  border-width: 1px;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.workstation .track-toggle.armed {
+  color: var(--red);
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, var(--panel));
+}
+
+.workstation .track-toggle.track-fx-toggle { color: var(--muted); }
+.workstation .track-toggle.track-fx-toggle:hover { color: var(--text); }
+
+.workstation .track-meter-wrap {
+  right: 10px;
+  bottom: 47px;
+  left: 11px;
+  gap: 7px;
+}
+
+.workstation .track-meter-wrap .mixer-meter {
+  min-width: 32px;
+  height: 6px;
+  margin-top: 0;
+}
+
+.workstation .track-db {
+  min-width: 42px;
+  color: var(--muted);
+  font-size: 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.workstation .track-level,
+.workstation .track-pan {
+  right: 10px;
+  left: 11px;
+  gap: 6px;
+}
+
+.workstation .track-level { bottom: 27px; }
+.workstation .track-pan { bottom: 6px; }
+.workstation .track-level > span,
+.workstation .track-pan > span { width: 22px; font-size: 7px; }
+.workstation .track-level small { width: 24px; color: var(--muted); font: 8px var(--font-mono, "Space Mono", monospace); }
+
+@container track-row (max-height: 96px) {
+  .track-controls .track-kind { top: 19px; }
+  .track-controls .track-buttons { top: 29px; }
+  .track-controls .track-toggle { width: 20px; height: 16px; flex-basis: 20px; }
+  .track-controls .track-meter-wrap { bottom: 27px; }
+  .track-controls .track-level { bottom: 16px; }
+  .track-controls .track-pan { bottom: 1px; }
+}
+
+.workstation .lower-panel-tabs {
+  display: flex;
+  justify-content: flex-start;
+  min-height: 34px;
+  height: 34px;
+  align-items: center;
+  padding-inline: 8px;
+  overflow: hidden;
+}
+
+/* Respect the persisted size for every editor, not just short displays. */
 .workstation .workstation-bottom.effects-open,
 .workstation .workstation-bottom.routing-open,
 .workstation .workstation-bottom.sampler-open,
 .workstation .workstation-bottom.drums-open { min-height: 150px; }
-.workstation .lower-panel-tabs { height: 34px; min-height: 34px; }
-.workstation .track-controls .track-name { max-width: none; }
-.header-resize-grip:focus-visible::after,
-.track-height-grip:focus-visible { background: var(--theme-accent); }
+
+.dock-tab-scroll {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 1px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.workstation .lower-tab {
+  min-height: 29px;
+  flex: 0 0 auto;
+  padding-inline: 10px;
+  border-radius: 4px 4px 0 0;
+}
+
+.dock-tools {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding-left: 7px;
+  border-left: 1px solid var(--line-soft);
+}
+
+.dock-context {
+  min-width: 0;
+  display: flex;
+  flex: 0 1 210px;
+  align-items: center;
+  gap: 7px;
+  max-width: 210px;
+  margin-left: 0;
+  padding-inline: 3px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.dock-context strong {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.dock-context > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-context-label {
+  color: var(--subtle);
+  font: 7px var(--font-mono, "Space Mono", monospace);
+  letter-spacing: .08em;
+}
+
+.dock-context-divider { width: 1px; height: 13px; flex: 0 0 auto; background: var(--line); }
+
+.workstation .dock-close {
+  min-height: 25px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.workstation .dock-close:hover { color: var(--text); background: var(--panel-hover); }
+.workstation .dock-resize-handle { cursor: ns-resize; }
+.workstation .dock-resize-handle:hover,
+.workstation .dock-resize-handle:focus-visible { background: var(--accent); }
+.workstation .show-lower-panel {
+  min-height: 28px;
+  align-self: flex-end;
+  margin: 3px 9px;
+  border-radius: 4px;
+}
+
+.workstation button:focus-visible,
+.workstation input:focus-visible,
+.workstation select:focus-visible,
+.workstation summary:focus-visible,
+.workstation [role="separator"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1180px) {
+  .workstation .transport-bar { gap: 10px; padding-inline: 10px; }
+  .workstation .transport-settings { gap: 7px; }
+  .workstation .transport-master { min-width: 125px; }
+  .workstation .transport-master .mixer-meter { width: 58px; }
+  .workstation .track-controls .track-name { width: calc(100% - 48px); left: 37px; }
+  .workstation .track-kind { left: 37px; max-width: calc(100% - 46px); }
+  .workstation .track-color-picker { left: 6px; }
+  .workstation .track-number { left: 17px; }
+}
+
+@media (max-width: 1040px) {
+  .workstation .transport-bar { min-height: 63px; height: auto; flex-wrap: wrap; row-gap: 4px; padding-block: 5px; }
+  .workstation .transport-master { margin-left: 0; }
+  .workstation .transport-settings { flex-wrap: wrap; }
+  .workstation .arrangement-toolbar { overflow-x: auto; }
+  .workstation .arrangement-tools { flex: 0 0 auto; }
+  .workstation .track-buttons { right: 5px; left: 5px; gap: 2px; }
+  .workstation .track-toggle { width: 21px; flex-basis: 21px; }
+  .workstation-utilities-row { gap: 8px; padding-inline: 10px; grid-template-columns: minmax(0, 1.15fr) minmax(245px, .85fr); }
+  .dock-context { max-width: 170px; flex-basis: 170px; }
+}
+
+@media (max-width: 980px) {
+  .workstation-header { padding-inline: 8px; gap: 5px; }
+  .workstation-header .workstation-command-menus { gap: 0; }
+  .workstation-header .top-menu-trigger { padding-inline: 5px; }
+  .workstation-header .current-song { max-width: 18vw; }
+  .workstation .transport-bar { gap: 7px; }
+  .workstation .transport-actions { padding-right: 6px; }
+  .workstation-utilities-row { padding-inline: 9px; grid-template-columns: minmax(0, 1fr) minmax(225px, .8fr); }
+  .workstation .arrangement-toolbar { padding-inline: 8px; }
+  .workstation .track-meter-wrap { left: 7px; right: 7px; }
+  .workstation .track-db { min-width: 36px; font-size: 7px; }
+  .dock-context { max-width: 150px; flex-basis: 150px; gap: 5px; padding-inline: 2px; }
+  .workstation .lower-tab { padding-inline: 7px; }
+}
+
+@media (max-width: 900px) {
+  .workstation-utilities-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .workstation-utilities-row > .native-prepared { border-top: 1px solid var(--line-soft); }
+  .dock-tools { gap: 3px; padding-left: 4px; }
+  .dock-context { max-width: 130px; flex-basis: 130px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recording-setup-disclosure-mark { transition: none; }
+}

@@ -48,8 +48,6 @@ import { SamplerPanel } from "./SamplerPanel";
 import { DrumPanel } from "./DrumPanel";
 import { InstrumentBrowser } from "./InstrumentBrowser";
 import { TrackColorPicker, trackColorPalette } from "./TrackColorPicker";
-import "./workspace-layout.css";
-import "./workflow-controls.css";
 import { isIntentionalDrag } from "./pointer-gesture";
 import { TempoChangeDialog } from "./TempoChangeDialog";
 import { adaptSessionTempo } from "../audio/adapt-tempo";
@@ -1503,7 +1501,7 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       if (isEditableTarget(event.target)) return;
       const element = event.target as Element | null;
       if (event.key === " " && typeof element?.closest === "function" &&
-          element.closest("button, a, [role='button']")) return;
+          element.closest("button, a, summary, [role='button']")) return;
       const context = shortcutStateRef.current.activeEditor;
       const commands = shortcutRegistry.filter((item) =>
         commandIsActive(item, context) &&
@@ -1783,18 +1781,32 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
       </div>
     </section>
 
-    <section className={`workflow-recording-status ${recording ? "is-recording" : ""}`} aria-label="Recording setup" data-testid="workflow-recording-setup">
-      <span role="status" data-testid="workflow-transport-status"><b>{transportBusy || (recording ? "Recording" : snapshot.status === "playing" ? "Playing" : "Stopped")}</b></span>
-      <span>Take target <strong>{recording ? activeTakeTarget : recordingTarget?.name ?? "Not armed"}</strong>{!recording && armedTracks.length > 1 && <small> · selected armed track first, otherwise first armed</small>}</span>
-      <span>Input <strong>{inputLabel}</strong></span>
-      <span>Monitor <strong>{monitoring ? recording ? "On" : "On when recording" : "Off"}</strong></span>
-      <button type="button" className="button button-subtle" onClick={() => { setPanel("devices"); setActiveEditor("mixer"); setInspectorVisible(true); }}>Input &amp; monitoring</button>
-      {!recordingTarget && <small>Arm an audio track with its R button before recording.</small>}
-      {monitoring && <small>Use headphones to avoid feedback; monitoring includes device latency.</small>}
-      {hasNativePlugins(session) && <small>Buffered VST3: bypass native FX and the native instrument before recording or monitoring. Playback re-prepares after audio edits.</small>}
-    </section>
-    <NativePreparedPlayback engine={engine} session={session} recording={recording} busy={Boolean(busy || transportBusy)}
-      onPreparing={setNativePreparing} onBeforePrepare={() => { setMonitoring(false); }} />
+    <div className="workstation-utilities-row">
+      <details className={`recording-setup-disclosure ${recording ? "is-recording" : ""}`} data-testid="workflow-recording-setup" open={recording || undefined}>
+        <summary data-testid="button-recording-setup">
+          <span className="recording-setup-led" aria-hidden="true" />
+          <span className="recording-setup-title">Recording setup</span>
+          <span className="recording-setup-state" role="status" data-testid="workflow-transport-status">
+            {transportBusy || (recording ? "Recording" : snapshot.status === "playing" ? "Playing" : "Stopped")}
+          </span>
+          <span className="recording-setup-target">Take <strong>{recording ? activeTakeTarget : recordingTarget?.name ?? "Not armed"}</strong></span>
+          <span className="recording-setup-input">Input <strong>{inputLabel}</strong></span>
+          <span className="recording-setup-monitor">Global monitor <strong>{monitoring ? recording ? "On" : "On when recording" : "Off"}</strong></span>
+          <span className="recording-setup-disclosure-mark" aria-hidden="true" />
+        </summary>
+        <section className={`workflow-recording-status ${recording ? "is-recording" : ""}`} aria-label="Recording setup">
+          <span>Take target <strong>{recording ? activeTakeTarget : recordingTarget?.name ?? "Not armed"}</strong>{!recording && armedTracks.length > 1 && <small> · selected armed track first, otherwise first armed</small>}</span>
+          <span>Input <strong>{inputLabel}</strong></span>
+          <span>Monitor <strong>{monitoring ? recording ? "On" : "On when recording" : "Off"}</strong></span>
+          <button type="button" className="button button-subtle" onClick={() => { setPanel("devices"); setActiveEditor("mixer"); setInspectorVisible(true); }}>Input &amp; monitoring</button>
+          {!recordingTarget && <small>Arm an audio track with its R button before recording.</small>}
+          {monitoring && <small>Use headphones to avoid feedback; monitoring includes device latency.</small>}
+          {hasNativePlugins(session) && <small>Buffered VST3: bypass native FX and the native instrument before recording or monitoring. Playback re-prepares after audio edits.</small>}
+        </section>
+      </details>
+      <NativePreparedPlayback engine={engine} session={session} recording={recording} busy={Boolean(busy || transportBusy)}
+        onPreparing={setNativePreparing} onBeforePrepare={() => { setMonitoring(false); }} />
+    </div>
 
     {(engineError || saveError || recoveryMessage || visibleSnapshotError || notice) && <div className={`workstation-notice ${engineError || saveError || recoveryMessage || visibleSnapshotError ? "error-notice" : ""}`} role={engineError || saveError || recoveryMessage || visibleSnapshotError ? "alert" : "status"} data-testid="status-workstation-message">
       <span>{engineError || saveError || recoveryMessage || visibleSnapshotError || notice}</span>
@@ -1861,11 +1873,14 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
             <div className="track-controls" data-track-id={track.id}>
               <TrackColorPicker name={track.name} color={track.color || colors[index % colors.length]} onChange={color => updateTrack(track.id, { color })} />
               <button className="track-name" data-testid={`button-rename-track-${track.id}`} title="Rename track" onClick={() => { const name = window.prompt("Track name", track.name); if (name?.trim()) updateTrack(track.id, { name: name.trim() }); selectArrangementTrack(track); }}>{track.name}</button>
-              <small className="track-kind">{track.type === "instrument" ? "INSTRUMENT" : track.type === "sampler" ? "SAMPLER" : track.type === "drum" ? "DRUM KIT" : track.type === "unsupported" ? "UNSUPPORTED" : "AUDIO"}</small>
+              <span className="track-number" aria-label={`Track ${index + 1}`}>{String(index + 1).padStart(2, "0")}</span>
+              <small className="track-kind">{track.type === "instrument" ? "INSTRUMENT" : track.type === "sampler" ? "SAMPLER" : track.type === "drum" ? "DRUM KIT" : track.type === "unsupported" ? "UNSUPPORTED" : "AUDIO"}{selectedTrack === track.id ? " · SELECTED" : ""}</small>
               <div className="track-buttons">
                 <button className={`track-toggle ${track.muted ? "active" : ""}`} data-testid={`button-mute-${track.id}`} aria-label={`${track.muted ? "Unmute" : "Mute"} ${track.name}`} aria-pressed={track.muted} onClick={() => updateTrack(track.id, { muted: !track.muted })}>{track.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}</button>
                 <button className={`track-toggle ${track.solo ? "solo-active" : ""}`} data-testid={`button-solo-${track.id}`} aria-label={`${track.solo ? "Unsolo" : "Solo"} ${track.name}`} aria-pressed={track.solo} onClick={() => updateTrack(track.id, { solo: !track.solo })}>S</button>
                 {track.type === "audio" && <button className={`track-toggle arm-toggle ${track.recordArmed ? "armed" : ""}`} data-testid={`button-arm-${track.id}`} aria-label={`${track.recordArmed ? "Disarm" : "Arm"} ${track.name}`} aria-pressed={track.recordArmed} onClick={() => updateTrack(track.id, { recordArmed: !track.recordArmed })}>R</button>}
+                <button className="track-toggle track-fx-toggle" data-testid={`button-effects-track-${track.id}`} aria-label={`Effects for ${track.name}`} title={`Open effects for ${track.name}`} onClick={() => { selectMixTrack(track.id); setPanel("effects"); setActiveEditor("effects"); setInspectorVisible(true); }}><Sparkles size={12} /></button>
+                {track.type === "audio" && <button className="track-toggle track-io-toggle" data-testid={`button-global-monitor-settings-${track.id}`} aria-label="Open global input and monitoring settings" title="Global input / monitoring settings" onClick={() => { setPanel("devices"); setActiveEditor("mixer"); setInspectorVisible(true); }}><Headphones size={12} /></button>}
                 <button className="track-toggle danger-hover" data-testid={`button-delete-track-${track.id}`} aria-label={`Delete ${track.name}`} title="Remove track" disabled={recording} onClick={() => removeTrack(track.id)}><Trash2 size={12} /></button>
               </div>
               <div className="track-meter-wrap"><MeterBar meter={snapshot.meters[track.id]} id={`track-${track.id}`} /><span className="track-db">{snapshot.meters[track.id]?.peak ? `${(20 * Math.log10(snapshot.meters[track.id].peak)).toFixed(1)} dB` : "−∞ dB"}</span></div>
@@ -1946,16 +1961,29 @@ export function Workstation({ session: initialSession, releaseTitle, onBack, onH
     }} onPointerCancel={() => { dockResizeRef.current = null; }} />}
     {inspectorVisible ? <section className={`workstation-bottom ${panel === "effects" ? "effects-open" : ""} ${panel === "routing" ? "routing-open" : ""} ${panel === "sampler" ? "sampler-open" : ""} ${panel === "drums" ? "drums-open" : ""}`} style={{ flexBasis: `${dockHeight}px` }} onFocusCapture={() => setActiveEditor(activeShortcutContext(panel))} onPointerDown={() => setActiveEditor(activeShortcutContext(panel))}>
       <nav className="lower-panel-tabs" aria-label="Workstation panels">
-        {(["mixer", "clip", "piano", "sampler", "drums", "effects", "routing", "devices", "native"] as const).map((tab) => <button key={tab} className={`lower-tab ${panel === tab ? "active" : ""}`} data-testid={`tab-${tab}`} aria-pressed={panel === tab} onClick={() => { setPanel(tab); setActiveEditor(activeShortcutContext(tab)); }}>{tab === "mixer" ? <SlidersHorizontal size={13} /> : tab === "clip" ? <AudioLines size={13} /> : tab === "piano" || tab === "drums" ? <Music2 size={13} /> : tab === "sampler" || tab === "routing" ? <AudioLines size={13} /> : tab === "effects" ? <Sparkles size={13} /> : tab === "native" ? <PlugZap size={13} /> : <Headphones size={13} />}{tab === "clip" ? "Clip" : tab === "devices" ? "I/O" : tab === "native" ? "VST3" : tab[0].toUpperCase() + tab.slice(1)}</button>)}
-        <InstrumentBrowser
-          track={selectedPatternTrack}
-          onChange={(id, update) => updateTrack(id, { ...update, nativeInstrument: null })}
-          onPreview={previewSampleNote}
-          onAssetsChanged={() => window.prism.listAudioAssets().then((assets) => setAudioAssets(assets))}
-        />
-        {selectedPatternTrack?.nativeInstrument && <span className="pattern-track-label">
-          VST3: {selectedPatternTrack.nativeInstrument.name}{selectedPatternTrack.nativeInstrument.enabled ? "" : " (bypassed)"}
-        </span>}
+        <div className="dock-tab-scroll">
+          {(["mixer", "clip", "piano", "sampler", "drums", "effects", "routing", "devices", "native"] as const).map((tab) => <button key={tab} className={`lower-tab ${panel === tab ? "active" : ""}`} data-testid={`tab-${tab}`} aria-pressed={panel === tab} onClick={() => { setPanel(tab); setActiveEditor(activeShortcutContext(tab)); }}>{tab === "mixer" ? <SlidersHorizontal size={13} /> : tab === "clip" ? <AudioLines size={13} /> : tab === "piano" || tab === "drums" ? <Music2 size={13} /> : tab === "sampler" || tab === "routing" ? <AudioLines size={13} /> : tab === "effects" ? <Sparkles size={13} /> : tab === "native" ? <PlugZap size={13} /> : <Headphones size={13} />}{tab === "clip" ? "Clip" : tab === "devices" ? "I/O" : tab === "native" ? "VST3" : tab[0].toUpperCase() + tab.slice(1)}</button>)}
+          <InstrumentBrowser
+            track={selectedPatternTrack}
+            onChange={(id, update) => updateTrack(id, { ...update, nativeInstrument: null })}
+            onPreview={previewSampleNote}
+            onAssetsChanged={() => window.prism.listAudioAssets().then((assets) => setAudioAssets(assets))}
+          />
+          {selectedPatternTrack?.nativeInstrument && <span className="pattern-track-label">
+            VST3: {selectedPatternTrack.nativeInstrument.name}{selectedPatternTrack.nativeInstrument.enabled ? "" : " (bypassed)"}
+          </span>}
+        </div>
+        <div className="dock-tools">
+          <div className="dock-context" data-testid="dock-target-context">
+            <span className="dock-context-label">EDITING</span>
+            <strong>{panel === "devices" ? "Audio I/O" : panel === "native" ? "VST3 setup" : panel[0].toUpperCase() + panel.slice(1)}</strong>
+            <span className="dock-context-divider" aria-hidden="true" />
+            <span>{panel === "mixer" || panel === "effects" || panel === "routing"
+              ? effectTargetKind === "master" ? "Master" : effectTargetKind === "bus" ? session.buses.find(bus => bus.id === selectedEffectBusId)?.name ?? "Bus unavailable" : selectedTrackData?.name ?? "No track selected"
+              : selectedTrackData?.name ?? "No track selected"}</span>
+          </div>
+          <button type="button" className="dock-close" data-testid="hide-dock" aria-label="Hide dock" title="Hide dock" onClick={() => setInspectorVisible(false)}><X size={14} /><span>Hide dock</span></button>
+        </div>
       </nav>
       {panel === "mixer" && <div className="mixer-channels">
         {session.tracks.map((track) => <div className={`mixer-channel ${effectTargetKind === "track" && selectedTrack === track.id ? "workflow-selected-channel" : ""}`} key={track.id}>

@@ -328,6 +328,9 @@ export function NativePreparedPlayback({
   }, [cancelCurrent]);
 
   const active = phase !== "idle";
+  useEffect(() => {
+    if (hasError) setExpanded(true);
+  }, [hasError]);
   const canStart = !recording && !busy && Boolean(engine) && !active;
   const actionLabel = phase === "playing" ? "Playing" : phase === "rendering" ? "Rendering…" :
     phase === "checking" ? "Checking…" : phase === "starting" ? "Starting…" : "Prepare & play";
@@ -346,6 +349,7 @@ export function NativePreparedPlayback({
         <span className="native-prepared-mark" aria-hidden="true" />
         <span className="native-prepared-title">Native prepared playback</span>
         <span className="native-prepared-badge">BETA · BUFFERED</span>
+        {hasError && <span className="native-prepared-attention" role="status">Needs setup</span>}
       </summary>
       <div className="native-prepared-content">
         <div className="native-prepared-copy">

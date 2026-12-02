@@ -2,6 +2,7 @@ import type { BrowserWindow } from "electron";
 import { captureThemeScreenshot } from "./theme-smoke";
 import { musicalSnapshot } from "./workspace-smoke-data";
 import { verifyInstalledControls } from "./controls-smoke";
+import { verifyInstalledLayout } from "./layout-smoke";
 
 const helpers = `
   const $ = id => document.querySelector('[data-testid="' + id + '"]');
@@ -128,6 +129,7 @@ export async function verifyInstalledWorkspace(window: BrowserWindow, directory:
       "packaged native device-host IPC and Audio Devices preferences", "prepared playback UI, explicit setup failure and malformed PCM rejection", "missing native device fails without fallback, settings changes or song changes", "ASIO absent from unlicensed public build; no physical device claims"];
   }
   await verifyInstalledControls(window, directory);
+  await verifyInstalledLayout(window, directory);
   await evaluate(`
     (await menuItem('view','Restore Default Workspace')).click();
     await wait(()=>savedLayout()?.headerWidth===240,'defaults');

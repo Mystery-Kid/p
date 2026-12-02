@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DEFAULT_TRACK_HEIGHT } from "./components/arrangement-layout";
 import { boundDockHeight, defaultWorkspace, loadWorkspace, normalizeWorkspace, workspaceKey } from "./workspace-layout";
 
 const storage = (values: Record<string, string>) => ({ getItem: (key: string) => values[key] ?? null });
 test("workspace defaults and malformed versions are safe", () => {
   for (const value of [null, [], "x", { version: 2 }]) assert.deepEqual(normalizeWorkspace(value), defaultWorkspace());
   assert.deepEqual(loadWorkspace(storage({ [workspaceKey]: "{invalid" })), defaultWorkspace());
+  assert.equal(defaultWorkspace().headerWidth, 240);
+  assert.equal(DEFAULT_TRACK_HEIGHT, 112);
+  assert.equal(defaultWorkspace().dockHeight, 200);
 });
 test("workspace rejects nonfinite dimensions and unsafe track keys", () => {
   const layout = normalizeWorkspace({

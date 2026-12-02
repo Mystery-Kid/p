@@ -17,7 +17,7 @@ export type WorkspaceLayout = {
 type StorageReader = Pick<Storage, "getItem">;
 export const defaultWorkspace = (): WorkspaceLayout => ({
   version: 1, headerWidth: DEFAULT_TRACK_HEADER_WIDTH, trackHeights: {},
-  dockHeight: 220, dockVisible: true, panel: "mixer",
+  dockHeight: 200, dockVisible: true, panel: "mixer",
 });
 const object = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -54,6 +54,7 @@ export function loadWorkspace(storage: StorageReader): WorkspaceLayout {
   try {
     const stored = storage.getItem(workspaceKey);
     if (stored !== null) return normalizeWorkspace(JSON.parse(stored));
+    const defaults = defaultWorkspace();
     // Preserve existing workspace preferences without ever touching project data.
     const number = (key: string, fallback: number) => {
       const raw = storage.getItem(key);
@@ -61,11 +62,11 @@ export function loadWorkspace(storage: StorageReader): WorkspaceLayout {
     };
     return normalizeWorkspace({
       version: 1,
-      headerWidth: number("prism.arrangementHeaderWidth", DEFAULT_TRACK_HEADER_WIDTH),
+      headerWidth: number("prism.arrangementHeaderWidth", defaults.headerWidth),
       trackHeights: JSON.parse(storage.getItem("prism.arrangementTrackHeights") ?? "{}"),
-      dockHeight: number("prism.dockHeight", 220),
+      dockHeight: number("prism.dockHeight", defaults.dockHeight),
       dockVisible: storage.getItem("prism.inspectorVisible") !== "false",
-      panel: "mixer",
+      panel: defaults.panel,
     });
   } catch { return defaultWorkspace(); }
 }
