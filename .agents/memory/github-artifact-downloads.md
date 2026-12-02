@@ -15,3 +15,16 @@ GitHub needs reconnecting or that the repository is unavailable.
 `gh api repos/OWNER/REPO/actions/artifacts/ARTIFACT_ID/zip > /tmp/evidence.zip`,
 then inspect/extract the ZIP in a temporary directory. Keep authentication inside
 the CLI; never inspect credentials or store downloaded evidence in Git history.
+
+The same host mismatch can affect `gh run view` and `gh run watch`: their
+follow-up jobs request may hit unauthenticated public GitHub limits even while
+relative API requests still have authenticated quota.
+
+**Why:** The CLI followed an absolute jobs URL outside the proxy; reconnecting
+the user's account would not resolve that request path.
+
+**How to apply:** Read status and jobs with relative `gh api
+repos/OWNER/REPO/actions/runs/RUN_ID` and its `/jobs` suffix. Use a bounded,
+low-frequency status watcher rather than the CLI's three-second default.
+Job logs use the relative `actions/jobs/JOB_ID/logs` endpoint; add
+`--allow-escape-sequences` after `gh api` when log output contains ANSI controls.
